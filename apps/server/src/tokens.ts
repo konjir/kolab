@@ -51,21 +51,15 @@ export interface OAuthOptions {
 
 export const PUSH_OPTIONS = Symbol('PUSH_OPTIONS');
 
-/** Push notifications to konnect's phone app through Expo's push service (S4). */
+/** Push notifications to konnect in a browser (S4): web push's settings, and whether a push shows a message's words. */
 export interface PushOptions {
-  /** Expo's access token. Null: push is off, and nothing is queued. */
-  accessToken: string | null;
   /** Whether a push carries the first words of its message (KONJIR_PUSH_PREVIEW); false sends only who and where. */
   preview: boolean;
-  /** How to reach Expo: global fetch unless a test gives its own. Tests never reach exp.host. */
-  fetch?: typeof fetch;
-  /** Expo's push API's URL: EXPO_PUSH_URL unless a test gives another. */
-  url?: string;
   /** Where to say, once at boot, that push is off: konnect's log for `konnect-server` (startServer, given a clientLog); none by default, so a test's output stays its own. */
   log?: import('@konjir/log').Logger;
   /**
    * Web push to konnect in a browser (0067, PROTOTYPE): on unless KONJIR_WEB_PUSH=off, with no setup.
-   * Absent: off (a test that gives its own options and no `web`).
+   * Absent: push is off, and nothing is queued (a test that gives its own options and no `web`).
    */
   web?: WebPushOptions;
 }

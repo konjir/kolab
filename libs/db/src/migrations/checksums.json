@@ -81,5 +81,6 @@
   "0080_artifact_tables.sql": "dfe06a35aa7306cdc8cb55d74d478ef742392a69ba7422641b21e815c01e7c9e",
   "0081_agent_config_one_copy.sql": "bf30c8daafa73eae090649fc8d8cf6675d5adce9d9e87da4e0552d9e804def90",
   "0082_team_guidance.sql": "f05945b901c32b6aaa3ab4b267ffb4a96c3148ede066fe91b90ff51283d399cf",
+  "0083_drop_push_device.sql": "06b0888bf0290dbcaf4fd20b75c623db296739863c2ec6a3a4e3b8f7daeeeb32",
   "baseline.sql": "3ab66da74bf73854aa176a50468f14e7c40504ed70f93d31437a1749209ea750"
 }

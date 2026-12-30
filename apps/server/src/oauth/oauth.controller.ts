@@ -5,7 +5,7 @@ import { AccessError, ActorError, ArchivedSignInError, Konnect, OAuthGrantError,
 import { isTeamName } from '@konjir/types';
 import { olderRole } from '../older-names.js';
 import { MCP_ROUTE, OAUTH_OPTIONS, KONNECT, type OAuthOptions } from '../tokens.js';
-import { choosePage, consentPage, continuePage, formActionSource, lockAllowed, lockedTitle, sendError, sendPage, setupPage, signInPage, teamPage, type ChooseView, type ConsentView, type ContinueView, type SetupView, type TeamView } from './pages.js';
+import { choosePage, consentPage, formActionSource, lockAllowed, lockedTitle, sendError, sendPage, setupPage, signInPage, teamPage, type ChooseView, type ConsentView, type SetupView, type TeamView } from './pages.js';
 import type { IdentityProvider } from './identity.js';
 
 /** The web interface's own client: first party, never registered, and only ever a person (W3.1). */
@@ -75,8 +75,7 @@ export function cookieOf(req: Request, name: string): string | undefined {
 
 /**
  * The PKCE verifier of konnect's own request to the identity provider: derived from the binding, which
- * only the browser holds, and that request's state, so each request (a restart's for another
- * account included, restartIdentification) has a verifier of its own.
+ * only the browser holds, and that request's state, so each request has a verifier of its own.
  */
 const providerVerifier = (binding: string, state: string) => createHash('sha256').update(`konjir-idp:${binding}:${state}`).digest('base64url');
 const s256 = (v: string) => createHash('sha256').update(v).digest('base64url');
@@ -335,7 +334,7 @@ export class OAuthController {
     const client = clientId ? await this.client(clientId, base, true) : undefined;
     if (!client) return sendError(res, 400, 'The app asked to sign in as a client this server doesn\'t know. Reconnect it to register again.');
     // konnect's own page's callback is on the server's own origin, matched exactly.
-    const registered = client.web ? redirectUri === client.redirectUris[0] : !!redirectUri && redirectUriMatches(client.redirectUris, redirectUri, this.konnect.appRedirects.devSchemes);
+    const registered = client.web ? redirectUri === client.redirectUris[0] : !!redirectUri && redirectUriMatches(client.redirectUris, redirectUri);
     if (!redirectUri || !registered) return sendError(res, 400, 'The app asked for its answer at an address it didn\'t register, so konnect won\'t send it there.');
     // Counted only once the client checks out, per address and per client.
     if (!this.authorizations.take(clientAddress(req, this.options))) {
@@ -458,93 +457,6 @@ export class OAuthController {
   }
 
   /**
-   * Whether a pending sign-in is konnect's own app's on `choose:kolab` (its redirect URI one of the
-   * app's, its client's every one the app's): its page is about who signed in alone (continuePage).
-   */
-  private async appChoose(pending: { clientId: string; redirectUri: string; scope: string | null } | undefined): Promise<boolean> {
-    if (!pending || pending.clientId === WEB_CLIENT || !this.konnect.appRedirect(pending.redirectUri)) return false;
-    const scope = personScope(pending.scope);
-    if (!scope || !('choose' in scope)) return false;
-    const client = await this.client(pending.clientId, '');
-    return !!client && onPersonsDevice(client.redirectUris, this.konnect.appRedirects.devSchemes);
-  }
-
-  /**
-   * konnect's own app signing in on `choose:kolab`, for a person with a team (Lee's design of
-   * 2026-11-21): a page about the GitHub identity alone, *Continue as @<login>*, with the app's name
-   * and redirect URI and a Konjir admin's warning as every person's page has them, and *Use a
-   * different GitHub account*. It names and chooses no team: the app shows and changes that itself
-   * (konjir_list_my_teams, konjir_switch_team, konjir_accept_invitation, konjir_make_team).
-   * Continue posts the page's form, so nothing goes to the app without that tap (personConsented).
-   * A person with no team gets the chooser, which offers to make a team or accept an invitation,
-   * since a session must be in a team. Every other client sees its page as before. It is the page
-   * consent shows for such a sign-in whenever it shows one: as the identity provider answers, and
-   * again with an error. Returns whether it answered.
-   */
-  private async signInApp(res: Response, status: number, id: string, binding: string, csrf: string, extra: { login?: string; created?: boolean; error?: string }): Promise<boolean> {
-    const pending = await this.konnect.pendingAuthorization(binding);
-    if (!pending?.person || !(await this.appChoose(pending))) return false;
-    if (!(await this.konnect.appSignInTeam(pending.person))) return false;
-    const client = await this.client(pending.clientId, '');
-    const login = extra.login ?? (await this.konnect.identities(pending.person)).find((i) => i.provider === pending.provider)?.login ?? pending.person;
-    const view: ContinueView = {
-      signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), native: true, person: pending.person, login, provider: this.labelOf(pending.provider),
-      created: !!extra.created, konjirAdmin: await this.konnect.isAdmin(pending.person), error: extra.error,
-    };
-    // Its forms lead on to the app (Continue) and to the identity provider (another account).
-    const targets = [formActionSource(pending.redirectUri), this.providerOf(pending.provider)?.authorizationOrigin].filter((t): t is string => !!t);
-    sendPage(res, status, `Continue as @${login}`, continuePage(view), { formTargets: targets });
-    return true;
-  }
-
-  /**
-   * The answer to konnect's app's page (signInApp), from its own form, already checked for konnect's
-   * origin, its token and this browser's binding: `continue` opens the session where konnect says
-   * (appSignInTeam) through consentPerson, as a choice on the chooser does, and sends the code to
-   * the app; `other-account` forgets who signed in (restartIdentification) and asks the identity
-   * provider again, with `prompt=select_account`, for the same sign-in: its client, redirect URI,
-   * state and PKCE challenge stay, the provider's request gets a new state and verifier, and its
-   * page is shown again for whoever signs in. Pressed again before the provider answers, it asks
-   * again (consented). Undefined for any other answer, which the chooser's handling takes.
-   */
-  private async appAnswered(res: Response, base: string, s: { id: string; binding: string; csrf: string; person: string; provider: string }, pick: string): Promise<true | undefined> {
-    if (pick === 'other-account') {
-      // The provider this sign-in was sent to: the page offered another account of that one.
-      const idp = this.providerOf(s.provider);
-      if (!idp) { sendError(res, 400, `Signing in with ${s.provider} isn't set up on this server any more. Start again from the app you were connecting.`); return true; }
-      let state: string;
-      try {
-        ({ state } = await this.konnect.restartIdentification(s.binding, s.csrf));
-      } catch (e) {
-        if (e instanceof OAuthGrantError) { sendError(res, 400, e.message); return true; }
-        throw e;
-      }
-      res.setHeader('referrer-policy', 'no-referrer');
-      res.redirect(303, idp.authorizationUrl({
-        redirectUri: `${base}/oauth/callback/${idp.id}`, state: `${s.id}.${state}`, codeChallenge: s256(providerVerifier(s.binding, state)), prompt: 'select_account',
-      }));
-      return true;
-    }
-    if (pick !== 'continue') return undefined;
-    const team = await this.konnect.appSignInTeam(s.person);
-    // A team gone since the page was shown, and none left: the chooser, which offers to make one.
-    if (!team) { await this.consent(res, 200, s.id, s.binding, s.csrf, {}); return true; }
-    try {
-      const r = await this.konnect.consentPerson(s.binding, s.csrf, { team });
-      clearBinding(res, this.options, s.id);
-      res.redirect(303, withParams(r.redirectUri, { code: r.code, state: r.clientState ?? undefined, iss: base }));
-    } catch (e) {
-      if (e instanceof OAuthGrantError) { sendError(res, 400, e.message); return true; }
-      if (e instanceof AccessError || e instanceof ActorError || e instanceof TenancyError || e instanceof RoleError) {
-        await this.consent(res, 400, s.id, s.binding, s.csrf, { error: maskTokens(e) });
-        return true;
-      }
-      throw e;
-    }
-    return true;
-  }
-
-  /**
    * A sign-in that can't go on, and why, as plainly as konnect can tell: it expired, it was used, or
    * it is still open but not in this browser. `by` is whichever of its secrets the request carried.
    * `id` names the sign-in whose cookie the request carried: one that expired or was used is over,
@@ -562,7 +474,6 @@ export class OAuthController {
     const client = await this.client(pending.clientId, '');
     const web = pending.clientId === WEB_CLIENT;
     if (!web && setupScope(pending.scope)) return this.setupConsent(res, status, id, csrf, pending, client, extra);
-    if (!web && await this.signInApp(res, status, id, binding, csrf, extra)) return;
     if (!web && personScope(pending.scope)) return this.personConsent(res, status, id, csrf, pending, client, extra);
     const { teams, agents, signedIn, lastAgent } = await this.konnect.consentOptions(pending.person, { clientId: pending.clientId });
     // konnect's own web sign-in offers the invitations waiting for the account, as `choose:kolab`'s page does.
@@ -640,14 +551,14 @@ export class OAuthController {
   /**
    * Why a person's own sign-in that leaves its team to the page (personScope) can't be allowed, or
    * nothing when it can: a scope that names it badly, a client that isn't on the person's own device
-   * (onPersonsDevice: every redirect URI loopback, as setup's, or every one konnect's own app's), or,
+   * (onPersonsDevice: every redirect URI loopback, as setup's), or,
    * for `team:<name>`, what teamPlan refuses. With the scope, and a team's plan, for the page.
    */
   private async personCheck(person: string, scope: string | null, client: { redirectUris: string[] } | undefined): Promise<{ refused?: string; scope?: { choose: true } | { team: string; intent?: TeamIntent }; plan?: TeamPlan }> {
     const asked = personScope(scope);
     if (!asked) return { refused: 'this sign-in doesn\'t leave its team to this page' };
     if ('error' in asked) return { refused: `the app asked for a sign-in konnect can't do: ${asked.error}. Start it again` };
-    if (!client || !onPersonsDevice(client.redirectUris, this.konnect.appRedirects.devSchemes)) return { refused: 'a sign-in that leaves its team to this page is only for an app on your own computer or phone, such as konnect, and this one receives its answer elsewhere' };
+    if (!client || !onPersonsDevice(client.redirectUris)) return { refused: 'a sign-in that leaves its team to this page is only for an app on your own computer, such as konnect, and this one receives its answer elsewhere' };
     if ('choose' in asked) return { scope: asked };
     const plan = await this.konnect.teamPlan(person, asked.team, asked.intent);
     return { scope: asked, plan, ...(plan.kind === 'refused' ? { refused: plan.refusedForApp } : {}) };
@@ -660,7 +571,7 @@ export class OAuthController {
     const login = extra.login ?? (await this.konnect.identities(person)).find((i) => i.provider === pending.provider)?.login ?? person;
     const check = await this.personCheck(person, pending.scope, client);
     const base = {
-      signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), native: this.konnect.appRedirect(pending.redirectUri), person, login, provider: this.labelOf(pending.provider),
+      signIn: id, csrf, client: client?.name ?? 'An app', redirect: redirectShown(pending.redirectUri), person, login, provider: this.labelOf(pending.provider),
       created: !!extra.created,
       konjirAdmin: await this.konnect.isAdmin(person), error: extra.error,
     };
@@ -685,10 +596,6 @@ export class OAuthController {
     const { id, binding, csrf, person } = s;
     const check = await this.personCheck(person, s.scope, await this.client(s.clientId, ''));
     const pick = str('pick');
-    // konnect's app's own page (signInApp) answers Continue or another account here, and nothing else does.
-    if (!check.refused && (pick === 'continue' || pick === 'other-account')
-        && await this.appChoose(await this.konnect.pendingAuthorization(binding, { csrf }))
-        && await this.appAnswered(res, base, { id, binding, csrf, person, provider: s.provider }, pick)) return;
     const allowing = !check.refused && (check.scope && 'choose' in check.scope ? !!pick : str('decision') === 'allow');
     if (!allowing) {
       if (!check.refused && str('decision') !== 'deny' && (pick || str('decision'))) {
@@ -744,10 +651,6 @@ export class OAuthController {
     const binding = cookieOf(req, bindingCookie(this.options, id));
     if (!binding) return this.stopped(res, { csrf });
     const pending = await this.konnect.pendingAuthorization(binding, { csrf });
-    // konnect's app's *Use a different account* pressed again, before the provider answered the
-    // first press: its form still names this sign-in, which names no one yet, so it asks again.
-    if (pending && !pending.person && str('pick') === 'other-account' && await this.appChoose(pending)
-      && await this.appAnswered(res, base, { id, binding, csrf, person: '', provider: pending.provider }, 'other-account')) return;
     if (!pending?.person) return this.stopped(res, { binding }, id);
     const setup = pending.clientId !== WEB_CLIENT && !!setupScope(pending.scope);
     // A sign-in that leaves its team to its own page answers there, and nowhere else.

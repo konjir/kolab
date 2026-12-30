@@ -7,7 +7,7 @@
 // agent_too, for their own agent), and deletes nothing.
 import { expect, test } from '@jest/globals';
 import { CHANNEL_RESTORE_DAYS, isInboxEvent, type KonnectEvent } from '@konjir/types';
-import { appSignIn, openKonnect, rejection, type TestKonnect } from '@konjir/engine/testing';
+import { webSignIn, openKonnect, rejection, type TestKonnect } from '@konjir/engine/testing';
 
 /** Ann owns `hub`; Bo writes there; each has an agent there (ann-claude, bo-claude). */
 async function hub() {
@@ -84,7 +84,7 @@ test('an owner deletes a used channel: it is gone from every read at once, every
   expect(await rejection(k.followChannel(s.bo, 'deploy', true))).toMatch(said);
   expect(await rejection(k.searchMessages(s.bo, { query: 'shipping', in: '#deploy' }))).toMatch(said);
   expect(await k.conversationAccess(s.bo, { channel_id: id }, 'hub')).toStrictEqual({ read: false, send: false, label: '', to: null, gone: true });
-  expect((await k.myTeams((await appSignIn(k, 'ann', 'hub')).access)).teams[0]).toMatchObject({ mentions: 0 });
+  expect((await k.myTeams((await webSignIn(k, 'ann', 'hub')).access)).teams[0]).toMatchObject({ mentions: 0 });
 
   // Its name stays taken, until the purge.
   expect(await rejection(k.makeChannel(s.bo, 'deploy'))).toMatch(/LimitError: #deploy was deleted, and its name is kept until \d{4}-\d\d-\d\d/);
@@ -318,7 +318,7 @@ test('clearing hides the conversation for the person everywhere, and nothing cha
   expect(await k.wakingMessages(s.ann)).toStrictEqual({ waking: 0 });
   expect((await k.activityPage(s.ann)).rows).toStrictEqual([]);
   expect((await k.searchMessages(s.ann, { query: 'pineapple' })).items).toStrictEqual([]);
-  expect((await k.myTeams((await appSignIn(k, 'ann', 'hub')).access)).teams[0]).toMatchObject({ unread: 0 });
+  expect((await k.myTeams((await webSignIn(k, 'ann', 'hub')).access)).teams[0]).toMatchObject({ unread: 0 });
   expect((await k.messagesPage(s.ann, {})).items).toStrictEqual([]);
   expect((await k.readMessages(s.ann)).messages).toStrictEqual([]);
   expect(await rejection(k.messagesPage(s.ann, { with: 'ann-claude' }, { around: said[1] }))).toMatch(/around names no message/);

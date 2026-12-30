@@ -3,8 +3,8 @@
 // row-level security refusing an expired or rotated token on its own.
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@jest/globals';
-import { APP_DEV_REDIRECT_URIS, APP_WEB_DEV_ORIGIN, APP_WEB_DEV_REDIRECT_URI, APP_WEB_ORIGIN, APP_WEB_REDIRECT_URI, appWebOrigins, ActorError, ArchivedSignInError, APP_HTTPS_REDIRECT_URIS, APP_PREVIEW_REDIRECT_URI, APP_REDIRECT_URI, Konnect, OAuthGrantError, appRedirect, onPersonsDevice, redirectUriMatches, sessionKey, signUpNames, validRedirectUri } from '../src/index.js';
-import { openKonnect, people, persistentStore, rejection } from '../src/testing.js';
+import { AccessError, ActorError, ArchivedSignInError, Konnect, OAuthGrantError, onPersonsDevice, redirectUriMatches, sessionKey, signUpNames, validRedirectUri } from '../src/index.js';
+import { openKonnect, people, persistentStore, rejection, TEST_TEAM } from '../src/testing.js';
 
 const onPostgres = !!process.env.KONJIR_TEST_DATABASE_URL;
 
@@ -110,94 +110,43 @@ test('redirect URIs: https, or http only on loopback (any port there); never ano
   expect(redirectUriMatches(['http://127.0.0.1/cb'], 'http://u:p@127.0.0.1:9/cb')).toBe(false);
 });
 
-test('konnect\'s own app\'s redirect URIs: its https link always, its development builds\' <scheme>:/oauth only where allowed, and the production scheme never; matched as strings, no look-alike, other form, case, query, fragment or host', async () => {
-  const dev = ['com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth'];
-  expect([APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI, APP_DEV_REDIRECT_URIS]).toStrictEqual(['https://www.konjir.com/konnect/app/oauth', 'https://www.konjir.com/konnect/app/preview/oauth', dev]);
-  expect(APP_HTTPS_REDIRECT_URIS).toStrictEqual([APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI, APP_WEB_REDIRECT_URI]);
-  // The app in a browser: its own origin's /oauth, and on a server that allows development builds, Expo's web server's on this machine.
-  expect([APP_WEB_ORIGIN, APP_WEB_REDIRECT_URI, APP_WEB_DEV_ORIGIN, APP_WEB_DEV_REDIRECT_URI]).toStrictEqual(['https://konnect.konjir.com', 'https://konnect.konjir.com/oauth', 'http://localhost:8081', 'http://localhost:8081/oauth']);
-  expect([appWebOrigins(false), appWebOrigins(true)]).toStrictEqual([['https://konnect.konjir.com'], ['https://konnect.konjir.com', 'http://localhost:8081']]);
-  expect([appRedirect(APP_WEB_DEV_REDIRECT_URI, true), appRedirect(APP_WEB_DEV_REDIRECT_URI, false), onPersonsDevice([APP_WEB_DEV_REDIRECT_URI], false)]).toStrictEqual([true, false, false]);
-  expect([onPersonsDevice([APP_WEB_REDIRECT_URI], false), onPersonsDevice([APP_WEB_REDIRECT_URI, 'https://app.example/cb'], false), onPersonsDevice([APP_WEB_DEV_REDIRECT_URI], true)]).toStrictEqual([true, false, true]);
-  // Look-alikes of the browser's are https or loopback redirects like any other, never the app's.
-  for (const other of ['https://konnect.konjir.com/oauth/', 'https://konnect.konjir.com/oauth?x=1', 'https://konnect.konjir.com/', 'https://konnect.konjir.com/OAUTH', 'https://KONNECT.konjir.com/oauth',
-    'https://konnect.konjir.com:443/oauth', 'http://konnect.konjir.com/oauth', 'https://konnect.konjir.com.evil.example/oauth', 'https://xkonnect.konjir.com/oauth', 'https://konjir.com/oauth', 'https://www.konjir.com/oauth',
-    'http://localhost:8082/oauth', 'http://127.0.0.1:8081/oauth', 'http://localhost:8081/oauth/', 'http://localhost:8081/', 'https://localhost:8081/oauth', 'http://localhost/oauth']) {
-    expect([other, appRedirect(other, true)]).toStrictEqual([other, false]);
+test('no app\'s own scheme is a redirect URI, the retired phone app\'s included; the https links it signed in through are https redirects like any other, never an app on the person\'s own device', async () => {
+  // The schemes of konnect's phone app's builds, which a server once took where it was set to (migration 0083 retired the app).
+  const schemes = ['com.konjir.konnect:/oauth', 'com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth'];
+  for (const scheme of schemes) {
+    expect([scheme, validRedirectUri(scheme), redirectUriMatches([scheme], scheme), onPersonsDevice([scheme])]).toStrictEqual([scheme, false, false, false]);
   }
-  // The https links, production's and preview's, each on its own path: the app's on every server, and a valid https redirect anywhere.
-  for (const devSchemes of [false, true]) {
-    for (const link of APP_HTTPS_REDIRECT_URIS) {
-      expect([devSchemes, link, validRedirectUri(link, devSchemes), appRedirect(link, devSchemes)]).toStrictEqual([devSchemes, link, true, true]);
-    }
+  // Its https links, on a phone and in a browser, and its development build's in a browser on this machine.
+  const links = ['https://www.konjir.com/konnect/app/oauth', 'https://www.konjir.com/konnect/app/preview/oauth', 'https://konnect.konjir.com/oauth'];
+  for (const link of links) {
+    expect([link, validRedirectUri(link), redirectUriMatches([link], link), onPersonsDevice([link])]).toStrictEqual([link, true, true, false]);
   }
-  // One build's link never stands in for the other's.
-  expect(redirectUriMatches([APP_REDIRECT_URI], APP_PREVIEW_REDIRECT_URI)).toBe(false);
-  expect(redirectUriMatches([APP_PREVIEW_REDIRECT_URI], APP_REDIRECT_URI)).toBe(false);
-  // The development builds' schemes: only where allowed.
-  for (const ok of dev) {
-    expect([ok, validRedirectUri(ok, true), appRedirect(ok, true), redirectUriMatches([ok], ok, true)]).toStrictEqual([ok, true, true, true]);
-    expect([ok, redirectUriMatches([ok], ok)]).toStrictEqual([ok, false]);
-    expect([ok, validRedirectUri(ok, false), appRedirect(ok, false), validRedirectUri(ok)]).toStrictEqual([ok, false, false, false]);
-  }
-  // The production build's own scheme is no redirect URI at all: production signs in through the https link.
-  expect([validRedirectUri('com.konjir.konnect:/oauth', true), appRedirect('com.konjir.konnect:/oauth', true)]).toStrictEqual([false, false]);
-  // Look-alikes of the https link are https redirects like any other, never the app's.
-  for (const other of ['https://www.konjir.com/konnect/app/oauth/', 'https://www.konjir.com/konnect/app/oauth?x=1', 'https://konjir.com/konnect/app/oauth',
-    'https://www.konjir.com/konnect/app/OAUTH', 'https://WWW.konjir.com/konnect/app/oauth', 'https://www.konjir.com:443/konnect/app/oauth', 'https://www.konjir.com.evil.example/konnect/app/oauth',
-    'https://www.konjir.com/konnect/app/preview/oauth/', 'https://www.konjir.com/konnect/app/preview/oauth?x=1', 'https://www.konjir.com/konnect/app/preview', 'https://www.konjir.com/konnect/app/dev/oauth',
-    'https://www.konjir.com/konnect/app/oauth/preview', 'https://www.konjir.com/konnect/app/Preview/oauth']) {
-    expect([other, appRedirect(other, true)]).toStrictEqual([other, false]);
-  }
-  for (const bad of [
-    // Look-alike schemes: a suffix, a longer name, another variant, a prefix of one.
-    'com.konjir.konnect.evil:/oauth', 'com.konjir.konnectx:/oauth', 'com.konjir.konnect.devx:/oauth', 'com.konjir:/oauth', 'konnect:/oauth', 'com.konjir.konnect-dev:/oauth',
-    'org.konjir.konnect:/oauth', 'xcom.konjir.konnect.dev:/oauth', ' com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.dev:/oauth ',
-    // Another case: matched as written, as registered.
-    'COM.KONJIR.KONNECT.DEV:/oauth', 'Com.Konjir.Konnect.Dev:/oauth', 'com.konjir.konnect.dev:/OAUTH',
-    // Other forms: an authority, empty or not, a host, another path.
-    'com.konjir.konnect.dev://oauth', 'com.konjir.konnect.dev:///oauth', 'com.konjir.konnect.dev://evil.com/oauth', 'com.konjir.konnect.dev://u@evil.com/oauth',
-    'com.konjir.konnect.dev:oauth', 'com.konjir.konnect.dev:/oauth/', 'com.konjir.konnect.dev:/oauth/x', 'com.konjir.konnect.dev:/oauth2', 'com.konjir.konnect.dev:/', 'com.konjir.konnect.dev:',
-    'com.konjir.konnect.dev:/./oauth', 'com.konjir.konnect.dev:/x/../oauth', 'com.konjir.konnect.dev:/%6Fauth',
-    // A query, a fragment (even empty), smuggled characters.
-    'com.konjir.konnect.dev:/oauth?x=1', 'com.konjir.konnect.dev:/oauth?', 'com.konjir.konnect.dev:/oauth#x', 'com.konjir.konnect.dev:/oauth#', 'com.konjir.konnect.dev:/oauth\n', 'com.konjir.konnect.dev:/oauth%00',
-  ]) {
-    expect([bad, validRedirectUri(bad, true), appRedirect(bad, true)]).toStrictEqual([bad, false, false]);
-    // Registered beside the real ones, a look-alike given at authorization is never taken for one.
-    expect([bad, redirectUriMatches(dev, bad, true)]).toStrictEqual([bad, false]);
-  }
-  // One variant's redirect never stands in for another's.
-  expect(redirectUriMatches(['com.konjir.konnect.preview:/oauth'], 'com.konjir.konnect.dev:/oauth', true)).toBe(false);
-  // Registration takes them where allowed, alone or beside others, and refuses a look-alike, naming the ones it takes.
+  expect([validRedirectUri('http://localhost:8081/oauth'), onPersonsDevice(['http://localhost:8081/oauth'])]).toStrictEqual([true, false]);
+  // Registration refuses each scheme, as any other app's, and takes the links as it takes any https redirect.
   const konnect = await openKonnect();
-  expect((await konnect.registerClient({ redirectUris: [APP_REDIRECT_URI, ...dev] })).redirectUris).toStrictEqual([APP_REDIRECT_URI, ...dev]);
-  expect((await konnect.registerClient({ redirectUris: ['com.konjir.konnect.dev:/oauth', 'https://app.example/cb'] })).redirectUris).toHaveLength(2);
-  const e = await konnect.registerClient({ redirectUris: ['com.konjir.konnect.evil:/oauth'] }).catch((x: unknown) => x);
-  expect(e).toBeInstanceOf(OAuthGrantError);
-  expect((e as OAuthGrantError).message).toBe('com.konjir.konnect.evil:/oauth isn\'t a redirect URI konnect sends codes to: use https, or http on a loopback address, with no fragment or credentials; the only app schemes are konnect\'s own development builds\', com.konjir.konnect.dev:/oauth, com.konjir.konnect.preview:/oauth');
-  // A server that doesn't allow them, as production: the https link alone, and no scheme at all, the development builds' included.
-  const production = await openKonnect({ appDevSchemes: false });
-  expect((await production.registerClient({ redirectUris: [APP_REDIRECT_URI] })).redirectUris).toStrictEqual([APP_REDIRECT_URI]);
-  expect((await production.registerClient({ redirectUris: [APP_PREVIEW_REDIRECT_URI] })).redirectUris).toStrictEqual([APP_PREVIEW_REDIRECT_URI]);
-  for (const scheme of ['com.konjir.konnect:/oauth', ...dev]) {
-    const refused = await production.registerClient({ redirectUris: [scheme] }).catch((x: unknown) => x);
+  for (const scheme of schemes) {
+    const refused = await konnect.registerClient({ redirectUris: [scheme] }).catch((x: unknown) => x);
+    expect(refused).toBeInstanceOf(OAuthGrantError);
     expect([scheme, (refused as OAuthGrantError).message]).toStrictEqual([scheme, `${scheme} isn't a redirect URI konnect sends codes to: use https, or http on a loopback address, with no fragment or credentials`]);
   }
+  const client = await konnect.registerClient({ name: 'konnect', redirectUris: links });
+  expect(client.redirectUris).toStrictEqual(links);
+  // Such a client is no app on the person's own device: a sign-in that leaves its team to the page isn't allowed through it.
+  await people(konnect, 'alice');
+  const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client.id, redirectUri: links[0], codeChallenge: s256('v'.repeat(43)), scope: 'konjir choose:kolab' });
+  const { csrf } = await konnect.identifyAuthorization(binding, state, 'alice');
+  const e = await konnect.consentPerson(binding, csrf, { team: TEST_TEAM }).catch((x: unknown) => x);
+  expect(e).toBeInstanceOf(AccessError);
+  expect((e as Error).message).toBe('a sign-in that leaves its team to the page is only for an app on your own computer, and this one receives its answer elsewhere');
 });
 
-test('a client is on the person\'s own device when every redirect URI is loopback, or every one is konnect\'s own app\'s; never a mix', () => {
-  expect(onPersonsDevice(['http://127.0.0.1:9/cb', 'http://[::1]:9/cb'], false)).toBe(true);
-  expect(onPersonsDevice([APP_REDIRECT_URI], false)).toBe(true);
-  expect(onPersonsDevice([APP_PREVIEW_REDIRECT_URI], false)).toBe(true);
-  expect(onPersonsDevice([APP_PREVIEW_REDIRECT_URI, 'https://app.example/cb'], false)).toBe(false);
-  expect(onPersonsDevice([APP_REDIRECT_URI, 'com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth'], true)).toBe(true);
-  // A development build's scheme counts only where it is allowed.
-  expect(onPersonsDevice(['com.konjir.konnect.dev:/oauth'], false)).toBe(false);
-  for (const mixed of [
-    [APP_REDIRECT_URI, 'https://app.example/cb'], ['https://app.example/cb', APP_REDIRECT_URI],
-    [APP_REDIRECT_URI, 'http://127.0.0.1:9/cb'], ['http://127.0.0.1:9/cb', 'https://app.example/cb'],
-    ['https://app.example/cb'], ['http://localhost:9/cb'], ['com.konjir.konnect.evil:/oauth'], ['com.konjir.konnect:/oauth'], [],
-  ]) expect([mixed, onPersonsDevice(mixed, true)]).toStrictEqual([mixed, false]);
+test('a client is on the person\'s own device when every redirect URI is loopback; never a mix, and never by an address or a scheme of its own', () => {
+  expect(onPersonsDevice(['http://127.0.0.1:9/cb', 'http://[::1]:9/cb'])).toBe(true);
+  expect(onPersonsDevice(['http://127.0.0.1:9/cb'])).toBe(true);
+  for (const other of [
+    ['http://127.0.0.1:9/cb', 'https://app.example/cb'], ['https://app.example/cb', 'http://127.0.0.1:9/cb'],
+    ['https://app.example/cb'], ['http://localhost:9/cb'], ['https://127.0.0.1:9/cb'], ['com.konjir.konnect.evil:/oauth'], ['com.konjir.konnect:/oauth'], [],
+  ]) expect([other, onPersonsDevice(other)]).toStrictEqual([other, false]);
 });
 
 test('an access token is a session token that expires; refreshing rotates both tokens and keeps the session, its id, team and role', async () => {

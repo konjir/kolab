@@ -20,8 +20,8 @@ import {
   type AccessSource, type TeamAccessView, type InviteLevel, INVITATION_LEVEL, type InvitationView, type PendingInvitation, type OwnSession, type Actor, type ActorKind,
   type Archivable, type ArchiveTarget, type TeamRow, type OrgRole, type Visibility, type KonnectEvent, type AuditAction, type AuditEvent, type Doer, type Member, type Message,
   type Conversation, type AgentActivityItem, type AgentStatus, AGENT_SUMMARY_CHARS, AGENT_NOTIFY_LEVELS, DEFAULT_AGENT_NOTIFY, MAX_AGENT_STATE_NOTE, AGENT_STUCK_PUSH_EVERY_S, type AgentNotifyLevel,
-  type Channel, type PushDevice, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, type PushPlatform, PUSH_PLATFORMS, NOTIFICATION_LEVELS,
-  DEFAULT_NOTIFICATION_LEVEL, EXPO_PUSH_TOKEN, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel,
+  type Channel, type NotificationPrefs, type PushNotification, type PushData, type SentMessage, type NotificationLevel, NOTIFICATION_LEVELS,
+  DEFAULT_NOTIFICATION_LEVEL, MAX_PUSH_DEVICES, PUSH_PREVIEW_CHARS, PUSH_BATCH, type ChannelMessage, type Lease, type UnreadChannel,
 } from '@konjir/types';
 import type { AccountDeleted, AccountDeletionBlocker, ActivityRow, ChannelDeletion, ChannelNameCheck, ClearMark, DeletedChannel, MyTeam, MyTeams, SearchExcerpt, SearchResult, TeamSwitched } from '@konjir/types';
 import { CHANNEL_RESTORE_DAYS, type TeamGuidance } from '@konjir/types';
@@ -183,8 +183,8 @@ export function setupScope(scope: string | null | undefined): { team: string; ag
  *   makes: a taken name is refused with a free one suggested, even one the person is a member of.
  *   An intent only ever narrows what the sign-in may do (TeamIntent).
  * Either way the sign-in is the person's own, never an agent's, and only for
- * an app on the person's own device (onPersonsDevice: every redirect URI loopback, or every one
- * konnect's own app's). Undefined for a scope with neither word; `error` for one that names its
+ * an app on the person's own device (onPersonsDevice: every redirect URI loopback). Undefined for
+ * a scope with neither word; `error` for one that names its
  * team badly or mixes them with another sign-in's words.
  */
 /** The scope word of a sign-in that leaves its team to the page: choose:team, or choose:kolab, its older name, which published konnect sends. */
@@ -248,85 +248,6 @@ export function loopbackRedirect(uri: string): boolean {
 }
 
 /**
- * konnect's own app's redirect URI in production (Lee's decision of 2026-11-21): an https link on
- * Konjir's own site that the app claims as a Universal Link on iOS and an App Link on Android, each
- * verified by the site (`/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json`),
- * so only konnect's signed app receives a code sent there. The site's old build wrote the first of
- * those and a page at that path, for a phone without the app; both went with it on 2026-12-29, and
- * no site is built now (README, *Marketing site*). Matched as a string, exactly: no
- * other path, query, fragment, host or case.
- */
-export const APP_REDIRECT_URI = 'https://www.konjir.com/konnect/app/oauth';
-
-/**
- * konnect's preview build's redirect URI: the same as APP_REDIRECT_URI, on a path of its own, so a
- * phone with both builds installed hands each its own sign-in (Android verifies App Links per
- * package, and either app would otherwise catch the other's link). Matched as a string, exactly.
- */
-export const APP_PREVIEW_REDIRECT_URI = 'https://www.konjir.com/konnect/app/preview/oauth';
-
-/**
- * Where konnect's app runs in a browser (docs/plans/konnect-web.md): the same app, served as static
- * files from an origin of its own, which calls this server's /mcp from the page. The one browser
- * origin but konnect's own that /mcp answers (appWebOrigins).
- */
-export const APP_WEB_ORIGIN = 'https://konnect.konjir.com';
-
-/**
- * The redirect URI of konnect's app in a browser: a page of APP_WEB_ORIGIN, which only that
- * origin's own script reads. Matched as a string, exactly, as the phone's are.
- */
-export const APP_WEB_REDIRECT_URI = `${APP_WEB_ORIGIN}/oauth`;
-
-/** The app's https redirect URIs, production's and preview's on a phone and the browser's, each the app's on every server (appRedirect). */
-export const APP_HTTPS_REDIRECT_URIS: readonly string[] = [APP_REDIRECT_URI, APP_PREVIEW_REDIRECT_URI, APP_WEB_REDIRECT_URI];
-
-/**
- * Where a development build of konnect's app runs in a browser, on this machine: Expo's web
- * server's own port. Allowed only where the development schemes are (KONJIR_APP_DEV_SCHEMES=on:
- * local-konnect and tests, never production), since any program on the machine may listen there.
- */
-export const APP_WEB_DEV_ORIGIN = 'http://localhost:8081';
-
-/** The redirect URI of that development build. Matched as a string, exactly. */
-export const APP_WEB_DEV_REDIRECT_URI = `${APP_WEB_DEV_ORIGIN}/oauth`;
-
-/**
- * The browser origins of konnect's own app, which /mcp answers across origins, without
- * credentials: APP_WEB_ORIGIN, and with `devSchemes` APP_WEB_DEV_ORIGIN. Matched as strings.
- */
-export function appWebOrigins(devSchemes: boolean): string[] {
-  return devSchemes ? [APP_WEB_ORIGIN, APP_WEB_DEV_ORIGIN] : [APP_WEB_ORIGIN];
-}
-
-/**
- * The private-use URI schemes of konnect's development and preview builds (RFC 8252 §7.1), allowed
- * only on a server configured to (KONJIR_APP_DEV_SCHEMES=on: local-konnect and tests, never
- * production), since any app may claim a scheme. Named one by one: no other app's scheme is ever a
- * redirect URI, and no scheme is allowed for its shape. The production build's own scheme,
- * `com.konjir.konnect`, is no redirect URI at all: production signs in through APP_REDIRECT_URI.
- */
-export const APP_DEV_SCHEMES = ['com.konjir.konnect.dev', 'com.konjir.konnect.preview'] as const;
-
-/**
- * The one redirect URI each of those schemes may be, `<scheme>:/oauth` (RFC 8252 §7.1's form: a
- * single slash, no authority), as the app passes it to expo-auth-session's makeRedirectUri as
- * `native`. Matched as a string, exactly: no other path, no query, no fragment, no `//host`, and
- * not in another case.
- */
-export const APP_DEV_REDIRECT_URIS: readonly string[] = APP_DEV_SCHEMES.map((s) => `${s}:/oauth`);
-
-/**
- * Whether a redirect URI is konnect's own app's, on the person's own phone or computer: exactly
- * one of APP_HTTPS_REDIRECT_URIS (production's and preview's on a phone, and the browser's), or,
- * with `devSchemes` (the server's appRedirects.devSchemes), exactly one of APP_DEV_REDIRECT_URIS or
- * APP_WEB_DEV_REDIRECT_URI.
- */
-export function appRedirect(uri: string, devSchemes: boolean): boolean {
-  return typeof uri === 'string' && (APP_HTTPS_REDIRECT_URIS.includes(uri) || (devSchemes && (APP_DEV_REDIRECT_URIS.includes(uri) || uri === APP_WEB_DEV_REDIRECT_URI)));
-}
-
-/**
  * The push services a web push subscription's endpoint may be at (0067): Chrome's and Chromium's
  * (FCM), Firefox's (Mozilla's autopush), Safari's (Apple's) and Edge's (Windows Notification
  * Service). konnect posts to the endpoint it is given, so it takes none but theirs: never an address
@@ -352,19 +273,13 @@ export function webPushEndpoint(endpoint: unknown, local: boolean): string {
   throw refuse();
 }
 
-/** Whether every one of a client's redirect URIs is konnect's own app's (appRedirect): the app's own client. */
-export function appClient(redirectUris: readonly string[] | null | undefined, devSchemes: boolean): boolean {
-  return !!redirectUris?.length && redirectUris.every((u) => appRedirect(u, devSchemes));
-}
-
 /**
  * Whether a client's redirect URIs are all on the person's own device, so a sign-in that signs the
  * person in on one button (personScope) may answer there: every one loopback, as konnect's CLI's
- * are, or every one konnect's own app's (appClient). A client mixing either with anything else, or
- * the two together, is not.
+ * are. A client mixing one with anything else is not.
  */
-export function onPersonsDevice(redirectUris: readonly string[], devSchemes: boolean): boolean {
-  return redirectUris.length > 0 && (redirectUris.every(loopbackRedirect) || appClient(redirectUris, devSchemes));
+export function onPersonsDevice(redirectUris: readonly string[]): boolean {
+  return redirectUris.length > 0 && redirectUris.every(loopbackRedirect);
 }
 
 /**
@@ -459,13 +374,11 @@ export function validRedirectHost(host: string): boolean {
 
 /**
  * Whether konnect may send codes to `uri` (OAuth 2.1 §2.3.1, RFC 8252): an https URL, or http on a
- * loopback address, on a host validRedirectHost allows, or, with `devSchemes`, exactly one of
- * konnect's development builds' (APP_DEV_REDIRECT_URIS). Never a fragment or credentials (written
- * as `#`, `user@` or `user:pass@`, even empty), and no other scheme: no other app's own scheme, and
+ * loopback address, on a host validRedirectHost allows. Never a fragment or credentials (written
+ * as `#`, `user@` or `user:pass@`, even empty), and no other scheme: no app's own scheme, and
  * never javascript:, data:, file: and the like.
  */
-export function validRedirectUri(uri: string, devSchemes = false): boolean {
-  if (devSchemes && APP_DEV_REDIRECT_URIS.includes(uri)) return true;
+export function validRedirectUri(uri: string): boolean {
   if (typeof uri !== 'string' || uri.length > 2000 || uri.includes('#')) return false;
   let u: URL;
   try { u = new URL(uri); } catch { return false; }
@@ -492,8 +405,8 @@ function trailingDotHost(uri: string): boolean {
  * (validRedirectUri: no fragment or credentials), exactly, but for the port of a loopback http
  * URI, which a native client picks when it runs (RFC 8252 §7.3).
  */
-export function redirectUriMatches(registered: string[], given: string, devSchemes = false): boolean {
-  if (!validRedirectUri(given, devSchemes)) return false;
+export function redirectUriMatches(registered: string[], given: string): boolean {
+  if (!validRedirectUri(given)) return false;
   if (registered.includes(given)) return true;
   let g: URL;
   try { g = new URL(given); } catch { return false; }
@@ -759,30 +672,16 @@ export { maskTokens };
  * hand-issued one's until it expires (W2.22), when it is refused like an ended one.
  */
 /**
- * Whether the push device `d`, left joined to the sign-in it was registered from as `dg`, may be
- * pushed to (0058): only while that sign-in, konnect's app's (registerPushDevice), is neither
- * revoked nor lapsed and has an open session, so signing out on the phone, or a sign-in left with
- * no session, stops its pushes. A device with no sign-in (one registered before only the app's
- * could) is never pushed to.
+ * Whether the web push subscription `d`, left joined to the sign-in it was registered from as `dg`,
+ * may be pushed to (0067): only while that sign-in, konnect's own (registerWebPush), is neither
+ * revoked nor lapsed and has an open session, so signing out in the browser, or a sign-in left with
+ * no session, stops its pushes.
  */
-const LIVE_DEVICE = `(dg.id is not null and dg.revoked_at is null and dg.expires_at > now()
+const LIVE_SUBSCRIPTION = `(dg.id is not null and dg.revoked_at is null and dg.expires_at > now()
        and exists (select 1 from session ds where ds.grant_id = dg.id and ds.ended_at is null))`;
 
-/**
- * Whether the person `a` has anything live to push to: a device (push_device, 0058) or a browser's
- * web push subscription (web_push_subscription, 0067), each under LIVE_DEVICE.
- */
-const HAS_LIVE_WEB = `exists (select 1 from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})`;
-const HAS_LIVE_DEVICE = `(exists (select 1 from push_device d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_DEVICE})
-       or ${HAS_LIVE_WEB})`;
-
-/**
- * A push as the push job sends it (pushJob): `webOnly` when its person has konnect open in the
- * team (a listen stream there on this process), so their installed phones (Expo) are skipped, as
- * ever, and only their browsers' web push subscriptions get it, whose service worker shows it
- * unless a konnect window is open on that very conversation (Lee, 2026-12-12).
- */
-type Pushed = PushNotification & { webOnly?: boolean };
+/** Whether the person `a` has anything live to push to: a browser's web push subscription (web_push_subscription, 0067) under LIVE_SUBSCRIPTION. */
+const HAS_LIVE_WEB = `exists (select 1 from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id where d.actor_id = a.id and ${LIVE_SUBSCRIPTION})`;
 
 const OPEN_SESSION = `s.ended_at is null and (g.id is null and (s.expires_at is null or s.expires_at > now())
        or g.id is not null and g.revoked_at is null and g.expires_at > now())`;
@@ -921,11 +820,11 @@ export const PUSH_MAX_BACKOFF_S = 60;
 export const PUSH_MAX_AGE_S = 3600;
 
 /**
- * One push as Expo's push service takes it: to one device's token. Or, with `web`, to a browser's
- * web push subscription (0067), `to` being its endpoint: the server's sender encrypts it to the
- * subscription's keys (RFC 8291) and posts it to the endpoint (apps/server, web-push.ts).
+ * One push, to a browser's web push subscription (0067): `to` is its endpoint, and `web` its keys.
+ * The server's sender encrypts it to them (RFC 8291) and posts it to the endpoint (apps/server,
+ * web-push.ts).
  */
-export interface PushMessage extends Omit<PushNotification, 'actor'> { to: string; sound: 'default'; web?: WebPushKeys }
+export interface PushMessage extends Omit<PushNotification, 'actor'> { to: string; web: WebPushKeys }
 
 /** A web push subscription's keys, as the browser gives them (PushSubscription.toJSON().keys): base64url. */
 export interface WebPushKeys { p256dh: string; auth: string }
@@ -934,8 +833,8 @@ export interface WebPushKeys { p256dh: string; auth: string }
 export interface WebPushSubscription { endpoint: string; created_at: string; last_seen_at: string }
 
 /**
- * What became of one push: sent, or refused, `unregistered` when the device's token is no longer
- * good (Expo's DeviceNotRegistered), so konnect forgets it.
+ * What became of one push: sent, or refused, `unregistered` when the subscription is gone (its
+ * push service answers 404 or 410), so konnect forgets it.
  */
 export type PushTicket = { ok: true } | { ok: false; unregistered: boolean; error: string };
 
@@ -947,14 +846,15 @@ export type PushTicket = { ok: true } | { ok: false; unregistered: boolean; erro
 export type PushSend = (messages: PushMessage[]) => Promise<PushTicket[]>;
 
 /**
- * Whether one person is pushed one message (S4): never while they listen (a stream of theirs is
- * open in the team) with nothing but phones to push to (with a browser subscribed, it alone is
- * pushed: Pushed), or with `none`; a direct message with either other level; a channel message
- * not in a channel they muted, with `all` (they follow it or are mentioned, or they wouldn't be
- * among its recipients), or with `mentions_and_dms` only if it mentions them. Agents never get here.
+ * Whether one person is pushed one message (S4): never with `none`; a direct message with either
+ * other level; a channel message not in a channel they muted, with `all` (they follow it or are
+ * mentioned, or they wouldn't be among its recipients), or with `mentions_and_dms` only if it
+ * mentions them. Having konnect open changes nothing here: a push goes to their browsers, whose
+ * service worker shows it unless a konnect window is open on that very conversation (Lee,
+ * 2026-12-12). Agents never get here.
  */
-export function wantsPush(p: { kind: 'dm' | 'channel'; level: NotificationLevel; muted: boolean; mentioned: boolean; listening: boolean }): boolean {
-  if (p.listening || p.level === 'none') return false;
+export function wantsPush(p: { kind: 'dm' | 'channel'; level: NotificationLevel; muted: boolean; mentioned: boolean }): boolean {
+  if (p.level === 'none') return false;
   if (p.kind === 'dm') return true;
   if (p.muted) return false;
   return p.level === 'all' || p.mentioned;
@@ -1004,22 +904,14 @@ export class Konnect {
   private listeners = new Set<(e: KonnectEvent) => void>();
   private sentListeners = new Set<(m: SentMessage) => void>();
   /**
-   * Push notifications to konnect's phone app (0058): `send` reaches Expo's push service, and is
-   * null while push is off (the server sets it only when it has an access token); with `preview`
-   * false, a push carries no words of its message. `agentRunning` says whether an agent said lately
+   * Push notifications to konnect in a browser (web push, 0067): `send` reaches each subscription's
+   * push service, and is null while push is off (the server sets it only while web push is on); with
+   * `preview` false, a push carries no words of its message. `listening` names the sessions that hold
+   * a listen stream on this process. `agentRunning` says whether an agent said lately
    * that it runs in a team (the server's AgentStates), for a push that one is stuck; an agent also
    * runs while a listen stream of its session is open on this process.
    */
   readonly push: { send: PushSend | null; preview: boolean; listening: (() => string[]) | null; agentRunning: ((team: string, agent: string) => boolean) | null; localEndpoints: boolean } = { send: null, preview: true, listening: null, agentRunning: null, localEndpoints: false };
-  /**
-   * Which redirect URIs are konnect's own app's (appRedirect): always APP_HTTPS_REDIRECT_URIS, and, with
-   * `devSchemes`, its development builds' private-use schemes and their browser redirect on this
-   * machine (APP_WEB_DEV_REDIRECT_URI), for local-konnect and tests (KONJIR_APP_DEV_SCHEMES=on,
-   * startServer). Off unless set.
-   */
-  readonly appRedirects = { devSchemes: false };
-  /** Whether a redirect URI is konnect's own app's on this server (appRedirect). */
-  appRedirect(uri: string): boolean { return appRedirect(uri, this.appRedirects.devSchemes); }
   /** Names this server in what it notifies, so it can skip its own notifications when it hears them. */
   private readonly origin = randomBytes(9).toString('base64url');
   private listening?: Promise<Listening | undefined>;
@@ -2459,10 +2351,10 @@ export class Konnect {
     const uris = [...new Set(c.redirectUris)];
     if (!uris.length || uris.length > 10) throw new OAuthGrantError('invalid_redirect_uri', 'register 1 to 10 redirect URIs');
     for (const u of uris) {
-      if (validRedirectUri(u, this.appRedirects.devSchemes)) continue;
+      if (validRedirectUri(u)) continue;
       const shown = u.slice(0, 200);
       if (trailingDotHost(u)) throw new OAuthGrantError('invalid_redirect_uri', `${shown} isn't a redirect URI konnect sends codes to: its host ends in a dot, which konnect doesn't allow (the consent page couldn't name it), so write the host without the trailing dot`);
-      throw new OAuthGrantError('invalid_redirect_uri', `${shown} isn't a redirect URI konnect sends codes to: use https, or http on a loopback address, with no fragment or credentials${this.appRedirects.devSchemes ? `; the only app schemes are konnect's own development builds', ${APP_DEV_REDIRECT_URIS.join(', ')}` : ''}`);
+      throw new OAuthGrantError('invalid_redirect_uri', `${shown} isn't a redirect URI konnect sends codes to: use https, or http on a loopback address, with no fragment or credentials`);
     }
     const name = (c.name ?? '').trim().slice(0, 200) || 'An MCP client';
     const id = `kjcl_${randomBytes(18).toString('base64url')}`;
@@ -2534,27 +2426,6 @@ export class Konnect {
       [sessionKey(binding), sessionKey(state), person, sessionKey(csrf)]);
     if (!r.rows.length) throw new OAuthGrantError('access_denied', 'this sign-in expired, was already used, or was started in another browser; start again');
     return { csrf };
-  }
-
-  /**
-   * The person on an identified authorization's page asks to sign in with another account at the
-   * identity provider (konnect's app's *Use a different GitHub account*), from that page's form, with
-   * its token (`csrf`) and the browser's binding: the authorization forgets who signed in and takes
-   * a new state for the provider, so the provider's next answer, and only that, names the person
-   * (identifyAuthorization, which also gives the form a new token); the client, its redirect URI,
-   * state, PKCE challenge, scope and expiry stay. The form's token stays until then, though it
-   * names no one, so the same form sent again (pressed twice) restarts it again, with another state,
-   * rather than failing; Continue or any other answer on it is refused while no one is signed in.
-   * Refused once it is claimed, used, expired, or isn't this browser's. Returns the new state.
-   */
-  async restartIdentification(binding: string, csrf: string): Promise<{ state: string }> {
-    const state = randomBytes(32).toString('base64url');
-    const r = await this.db.query(
-      `update oauth_request set actor_id = null, state_key = $3
-        where id = $1 and csrf_key = $2 and claimed_at is null and expires_at > now() returning id`,
-      [sessionKey(binding), sessionKey(csrf), sessionKey(state)]);
-    if (!r.rows.length) throw new OAuthGrantError('access_denied', 'this sign-in expired, was already used, or was started in another browser; start again');
-    return { state };
   }
 
   /**
@@ -3090,9 +2961,8 @@ export class Konnect {
   /**
    * Refreshes a grant (RFC 6749 §6): a new access token for its session, and a new refresh token
    * in place of the one used (rotation). The session keeps its id and team; its access is
-   * checked again, and one that can no longer reach its team ends: konnect's app's sign-in then
-   * moves to another of the person's teams and is renewed there (moveAppGrantsIn), or is revoked
-   * when none is left. It takes the access lock first, as revokeGrant and switchTeam do.
+   * checked again, and one that can no longer reach its team ends, the refresh refused. It takes
+   * the access lock first, as revokeGrant does.
    *
    * A refresh token used once before and presented again (its answer lost on the way, a phone
    * offline, or a concurrent request) gets the same successor tokens while the successor is unused
@@ -3128,15 +2998,12 @@ export class Konnect {
       if (t.dead) return undefined;
       const open = () => tx.query<{ id: string; actor_id: string; team_id: string }>(
         `select id, actor_id, team_id from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id]);
-      let s = (await open()).rows[0];
+      const s = (await open()).rows[0];
       if (!s) return undefined;
       if (!(await accessIn(tx, s.actor_id, s.team_id)).level) {
         await tx.query(`update session set ended_at = now(), ended_by = $2 where id = $1`, [s.id, SYSTEM_ACTOR]);
         await signal({ session: 'ended', id: s.id });
-        // konnect's app's sign-in moves to another of the person's teams (moveAppGrantsIn), and this refresh renews it there.
-        await this.moveAppGrantsIn(tx, [s.id], SYSTEM_ACTOR);
-        s = (await open()).rows[0];
-        if (!s) return 'unreachable' as const;
+        return 'unreachable' as const;
       }
       // Its successor, sealed with a key only this refresh token derives, for a retry of it (sameRefresh);
       // the one before it is cleared, now that its successor, this token, is used.
@@ -3212,7 +3079,7 @@ export class Konnect {
    */
   private async revokeGrant(grantId: string, by: Doer): Promise<void> {
     await this.inTransaction(async (tx, signal) => {
-      // The access lock first, as refreshGrant, switchTeam and every change of access take it, so a
+      // The access lock first, as refreshGrant and every change of access take it, so a
       // revocation is serialized with them and never takes the grant's and its session's rows in another order.
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
       await tx.query(`update oauth_grant set revoked_by = case when revoked_at is null then $2 else revoked_by end, revoked_at = coalesce(revoked_at, now()) where id = $1`, [grantId, by]);
@@ -3735,8 +3602,6 @@ export class Konnect {
           and (s.actor_id = $2 or s.actor_id in (select id from actor where owner_id = $2 and kind = 'agent'))
        returning s.id`, [team, person, by])).rows;
     for (const { id } of ended) await signal({ session: 'ended', id });
-    // konnect's app's sign-in in this team moves to another of the person's teams, or is revoked with none left.
-    await this.moveAppGrantsIn(tx, ended.map((r) => r.id), by);
     return { agents, ended: ended.length };
   }
 
@@ -3859,17 +3724,6 @@ export class Konnect {
     }
     await check();
     await tx.query(`select set_config('kj.erasing', $1, true)`, [k]);
-    // konnect's app's sign-ins here move to another of their person's teams first (moveAppGrantsIn),
-    // as a removal moves them; one with none left is revoked there. Then nothing below reaches them.
-    const here = (await tx.query<{ id: string; redirect_uris: string[] | null }>(
-      `select s.id, c.redirect_uris from session s join actor a on a.id = s.actor_id and a.kind = 'person'
-         join oauth_grant g on g.id = s.grant_id and g.revoked_at is null and g.expires_at > now() join oauth_client c on c.id = g.client_id
-        where s.team_id = $1 and s.ended_at is null`, [k])).rows.filter((r) => appClient(r.redirect_uris, this.appRedirects.devSchemes)).map((r) => r.id);
-    if (here.length) {
-      await tx.query(`update session set ended_at = now(), ended_by = $2 where id = any($1::text[])`, [here, by]);
-      for (const id of here) await signal({ session: 'ended', id });
-      await this.moveAppGrantsIn(tx, here, by, k);
-    }
     // The sign-ins whose sessions are here, and those that began here (a grant's scope names the
     // team it began in) with no live session elsewhere now: a session switched to another team
     // keeps its grant, and its person stays signed in there.
@@ -3984,7 +3838,7 @@ export class Konnect {
    * never passed on as it is: the person is told nothing changed.
    */
   async deleteOwnAccount(sessionId: string, named: string): Promise<AccountDeleted> {
-    const say = { does: 'deletes their account', doing: 'deleting an account', instead: 'delete it in konnect\'s app: You, then Delete account' };
+    const say = { does: 'deletes their account', doing: 'deleting an account', instead: 'sign in with konnect' };
     const first = await this.appSession(this.db, sessionId, say);
     const me = first.actor_id;
     if (typeof named !== 'string' || named.trim().replace(/^@/, '') !== me) {
@@ -4089,8 +3943,7 @@ export class Konnect {
       }
 
       // Push, setups, rate counts, and an app's registration (an OAuth client) only they ever used.
-      const devices = (await tx.query(`delete from push_device where actor_id = $1 returning token`, [me])).rows.length
-        + (await tx.query(`delete from web_push_subscription where actor_id = $1 returning endpoint`, [me])).rows.length;
+      const devices = (await tx.query(`delete from web_push_subscription where actor_id = $1 returning endpoint`, [me])).rows.length;
       // Their instructions, profiles and memory (0062), each with its history.
       await tx.query(`delete from agent_note where owner = $1`, [me]);
       await tx.query(`delete from agent_profile where owner = $1`, [me]);
@@ -4113,7 +3966,6 @@ export class Konnect {
       // As any change of access ends: links and forks marked, other sessions that lost their team
       // ended, and work they held released (changeAccess).
       const more = await endUnreachableIn(tx, signal, me);
-      await this.moveAppGrantsIn(tx, more, me);
 
       // The re-key (migration 0060). Each deferred check of a change of access reads the old ids,
       // so they run now; then the old ids are retired, and kj.rekey lets the rows that are never
@@ -4248,9 +4100,8 @@ export class Konnect {
   /**
    * The person allows a sign-in that leaves its team to the page (personScope; POST /oauth/consent,
    * with the form's `csrf` token), for themselves, never an agent. Only for a
-   * registered client on the person's own device (onPersonsDevice: every redirect URI loopback, or
-   * every one konnect's own app's). The scope decides what the form may choose, and nothing posted
-   * widens it:
+   * registered client on the person's own device (onPersonsDevice: every redirect URI loopback).
+   * The scope decides what the form may choose, and nothing posted widens it:
    * - `choose:kolab`: `{ team }`, one they are a member of (by their own access, not only because
    *   it is public), or `{ accept }`, an invitation waiting for them, accepted (acceptInvitation) in
    *   the transaction that issues the code.
@@ -4282,8 +4133,8 @@ export class Konnect {
     if (!scope) throw new AccessError('this sign-in doesn\'t leave its team to the page');
     if ('error' in scope) throw new AccessError(`this sign-in can't be allowed: ${scope.error}`);
     const client = await this.oauthClient(req.client_id);
-    if (!client || !onPersonsDevice(client.redirectUris, this.appRedirects.devSchemes)) {
-      throw new AccessError('a sign-in that leaves its team to the page is only for an app on your own computer or phone, and this one receives its answer elsewhere');
+    if (!client || !onPersonsDevice(client.redirectUris)) {
+      throw new AccessError('a sign-in that leaves its team to the page is only for an app on your own computer, and this one receives its answer elsewhere');
     }
     const person = req.actor_id;
     const p = await this.findActor(person);
@@ -4322,37 +4173,19 @@ export class Konnect {
   // ---- a person's teams from one sign-in (konnect's app; Lee's instruction of 2026-11-21) ----
 
   /**
-   * Where a `choose:kolab` sign-in from konnect's own app (appRedirect) opens its session when the
-   * person presses Continue on its page, which is about who signed in and names no team: the team of
-   * theirs they used last (their newest session there, on any machine), or else the first by name.
-   * The app shows and changes the team itself (konjir_list_my_teams, konjir_switch_team), and takes
-   * invitations and new teams there too. Undefined when they are a member of no team, since a
-   * session must be in one: then the page offers to make a team or accept an invitation, as the
-   * chooser does. The teams are chooseOptions', the chooser's own.
-   */
-  async appSignInTeam(person: string): Promise<string | undefined> {
-    const ids = (await this.chooseOptions(person)).teams.map((k) => k.id).sort();
-    if (!ids.length) return undefined;
-    const last = (await this.db.query<{ team_id: string }>(
-      `select team_id from session where actor_id = $1 and team_id = any($2::text[])
-        order by coalesce(last_used_at, started_at) desc, id limit 1`, [person, ids])).rows[0]?.team_id;
-    return last ?? ids[0];
-  }
-
-  /**
    * konjir_list_my_teams, for a person's own session: every team they are a member of, by their
    * own access (chooseOptions', the sign-in page's list), by name, each with whether they own it (ownsTeam, as konjir_invite asks
    * it), whether the session works there now, and their own inbox there (inboxCounts); and the
    * invitations waiting for them, oldest first. Every count is of the person's own unread, by their
    * own id, in a team they are a member of, so it tells nothing of any other team, nor of anyone
-   * else's inbox. Refused to an agent, and to any sign-in but konnect's app's and konnect's own web
-   * sign-in's (appSession), which konnect in a browser shares.
+   * else's inbox. Refused to an agent, and to any sign-in but konnect's own, in a browser
+   * (appSession).
    */
   async myTeams(sessionId: string): Promise<MyTeams> {
     const s = await this.session(sessionId);
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person lists their teams, from their own session`);
-    // Every team's unread is the app's alone to see, as the switch is, and konnect's in a browser, whose one web sign-in covers every team (migration 0068).
-    await this.appSession(this.db, sessionId, { does: 'lists their teams', doing: 'listing your teams', instead: 'sign in with konnect\'s app' }, false, { web: true });
+    // Every team's unread is konnect's own app's alone to see: konnect in a browser, whose one web sign-in covers every team (migration 0068).
+    await this.appSession(this.db, sessionId, { does: 'lists their teams', doing: 'listing your teams', instead: 'sign in with konnect' });
     const { invitations, teams: options } = await this.chooseOptions(s.actor_id);
     // Asked once for all their teams, never once for each: the app's first screen reads this.
     const ids = options.map((k) => k.id);
@@ -4372,50 +4205,13 @@ export class Konnect {
   }
 
   /**
-   * konjir_switch_team: moves the session's sign-in, a person's grant through konnect's own app, to
-   * another team they are a member of (by their own access, as the sign-in page lists them), as the
-   * web's switch does (switchSession). In one transaction
-   * under the access lock, so all of it happens or none does: the session ends, and its streams are
-   * told once that commits (D41); the grant's scope names the new team (grantedScope), so what
-   * konnect does to a team's sign-ins (removing a member, erasing it) reaches it there and not where
-   * it began; and a new session opens on the grant, on the same machine, its access checked as any
-   * session's is, with an access token no one is given. A token never travels in a tool's result:
-   * the app takes its next one from /oauth/token with the refresh token it holds, which renews the
-   * grant's open session, now this one (refreshGrant), rotating as ever. The old access token is
-   * dead from the moment this commits. Refused to an agent, to a session that is no grant's
-   * (hand-issued) or whose grant is revoked or lapsed, to any client's grant but konnect's app's
-   * (every redirect URI konnect's app's, appClient, as S1 lets sign in on choose:kolab), and for a
-   * team the person isn't a member of, which reads the same whether it exists or not. To the team
-   * it works in already, it changes nothing.
-   */
-  async switchTeam(sessionId: string, team: string): Promise<TeamSwitched> {
-    const nowhere = () => new AccessError(`you aren't a member of a team ${typeof team === 'string' ? team.slice(0, 60) : ''}: konjir_list_my_teams lists yours`);
-    if (typeof team !== 'string' || !isTeamName(team)) throw nowhere();
-    return this.inTransaction(async (tx, signal) => {
-      await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
-      const old = await this.appSession(tx, sessionId, { does: 'switches teams', doing: 'switching teams', instead: 'sign this app in to the other team instead' }, true);
-      // Access first, by the person's own, so an archived team and someone else's read as one that doesn't exist (D52).
-      if (!(await accessIn(tx, old.actor_id, team)).level || !(await ownerAccess(tx, old.actor_id, team)).level) throw nowhere();
-      if (team === old.team_id) return { team };
-      await tx.query(`update session set ended_at = now(), ended_by = $2 where id = $1`, [old.id, old.actor_id]);
-      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [old.grant_id, grantedScope(team)]);
-      // Its access token is never shown: refreshGrant gives the app the one it uses.
-      await insertSession(tx, newSessionToken(), {
-        actor: old.actor_id, team, machine: old.machine_key, place: old.place, grant: old.grant_id, ttlS: this.oauth.accessTtlS, by: old.actor_id,
-      });
-      await signal({ session: 'ended', id: old.id });
-      return { team };
-    });
-  }
-
-  /**
    * The token to work in team `team` with, for a person's web session (`token`, the access token
    * of a sign-in to konnect in a browser, konnect's own client konjir-web,
    * which konnect keeps in its cookie): one sign-in covers every team the person is a member of, the
    * team named on each request (migration 0068; Lee, 2026-12-12). In the team the web session
    * works in, its own token. In another, a team session's: a session of its own in that team, on the
    * same grant and machine, made the first time (under the access lock, the person's own
-   * access there checked as konjir_switch_team checks it) and renewed in place each time the web
+   * access there checked, so an archived team and someone else's read as one that doesn't exist) and renewed in place each time the web
    * session's access token has rotated, expiring with it. Its token is derived from the web
    * session's and its own id (teamToken), so nothing keeps it and nobody is given it; whoever holds the web
    * session's token reaches no more by it than by naming the team. On every call its access is
@@ -4472,24 +4268,25 @@ export class Konnect {
   }
 
   /**
-   * In `q`, the open session `sessionId` reaches, when it is a person's sign-in through konnect's own
-   * app: a grant's, still live, whose client's every redirect URI is konnect's app's (appClient; as
-   * S1 lets sign in on choose:kolab). With `lock`, the session's row is locked. Refused otherwise,
+   * In `q`, the open session `sessionId` reaches, when it is a person's sign-in to konnect's own app,
+   * konnect in a browser: a grant's, still live, of konnect's own client (konjir-web), whose session
+   * cookie the app shares with konnect's pages, so no script holds its token; a team session of it
+   * (teamSession) is that grant's too. With `lock`, the session's row is locked. Refused otherwise,
    * with what the caller `does` and is `doing`, and what to do `instead`: an agent's session, a
    * hand-issued one, one whose grant was revoked or lapsed, and any other client's sign-in.
+   * konnect's phone app's sign-in, the other this once took, went with the app (migration 0083).
    */
-  private async appSession(q: Q, sessionId: string, say: { does: string; doing: string; instead: string }, lock = false, opts: { web?: boolean } = {}) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; redirect_uris: string[] | null; grant_live: boolean | null }>(
-      `select s.id, s.actor_id, a.kind, s.team_id, s.grant_id, s.machine_key, s.place, g.client_id, c.redirect_uris,
+  private async appSession(q: Q, sessionId: string, say: { does: string; doing: string; instead: string }, lock = false) {
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; grant_live: boolean | null }>(
+      `select s.id, s.actor_id, a.kind, s.team_id, s.grant_id, s.machine_key, s.place, g.client_id,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id
-         left join oauth_grant g on g.id = s.grant_id left join oauth_client c on c.id = g.client_id
+         left join oauth_grant g on g.id = s.grant_id
         where ${LIVE_SESSION}${lock ? ' for update of s' : ''}`, [sessionKey(sessionId)])).rows[0];
     if (!s) throw new RoleError('no open session for that token');
     if (s.kind !== 'person') throw new AccessError(`${s.actor_id} is an agent: only a person ${say.does}, from their own sign-in`);
     if (!s.grant_id || !s.grant_live) throw new AccessError(`this session is no sign-in through an app: ${say.doing} is for konnect's own app; ${say.instead}`);
-    // With `web`, konnect's own web sign-in too (its client konjir-web): the session cookie konnect in a browser shares with konnect's pages (prototype item 8).
-    if (!(opts.web && s.client_id === 'konjir-web') && !appClient(s.redirect_uris, this.appRedirects.devSchemes)) throw new AccessError(`${say.doing} is for konnect's own app only: ${say.instead}`);
+    if (s.client_id !== 'konjir-web') throw new AccessError(`${say.doing} is for konnect's own app only: ${say.instead}`);
     return s as typeof s & { grant_id: string };
   }
 
@@ -4501,29 +4298,30 @@ export class Konnect {
   }
 
   /**
-   * konjir_accept_invitation, from konnect's app's sign-in (appSession): the invitation waiting for
+   * konjir_accept_invitation, from konnect's own sign-in (appSession): the invitation waiting for
    * the person to `team` is accepted exactly as Accept on the sign-in page accepts it
    * (acceptInvitation: under the access lock, their own grant raised to cover it, audited `grant.set`
-   * with the invitation's id, their unread started there, the invitation settled), but no sign-in
-   * moves: the session stays where it is, and konjir_switch_team moves it. Returns the team.
+   * with the invitation's id, their unread started there, the invitation settled). The session
+   * stays where it is: konnect in a browser names the team on each request (teamSession). Returns
+   * the team.
    */
   async acceptTeamInvitation(sessionId: string, team: string): Promise<TeamSwitched> {
-    const s = await this.appSession(this.db, sessionId, { does: 'accepts an invitation', doing: 'accepting an invitation here', instead: 'accept it on konnect\'s sign-in page instead'  }, false, { web: true });
+    const s = await this.appSession(this.db, sessionId, { does: 'accepts an invitation', doing: 'accepting an invitation here', instead: 'accept it on konnect\'s sign-in page instead' });
     const inv = await this.invitationTo(s.actor_id, team);
     const joined = await this.acceptInvitation(inv.id, s.actor_id, async () => undefined);
     return { team: joined };
   }
 
-  /** konjir_decline_invitation, from konnect's app's sign-in (appSession): declined as Decline on the sign-in page declines it (declineInvitation). */
+  /** konjir_decline_invitation, from konnect's own sign-in (appSession): declined as Decline on the sign-in page declines it (declineInvitation). */
   async declineTeamInvitation(sessionId: string, team: string): Promise<{ declined: true }> {
-    const s = await this.appSession(this.db, sessionId, { does: 'declines an invitation', doing: 'declining an invitation here', instead: 'decline it on konnect\'s sign-in page instead'  }, false, { web: true });
+    const s = await this.appSession(this.db, sessionId, { does: 'declines an invitation', doing: 'declining an invitation here', instead: 'decline it on konnect\'s sign-in page instead' });
     const inv = await this.invitationTo(s.actor_id, team);
     await this.declineInvitation(s.actor_id, inv.id);
     return { declined: true };
   }
 
   /**
-   * konjir_make_team, from konnect's app's sign-in (appSession): a new team named `name`, private
+   * konjir_make_team, from konnect's own sign-in (appSession): a new team named `name`, private
    * and the person's, with no agent, exactly as a `team:<name> intent:create` sign-in makes one: the
    * same plan (teamPlan: a name a team may have, not reserved, not taken, even by a team of theirs,
    * within the cap and the rate, with a free name suggested when it is taken) and the same making
@@ -4537,41 +4335,6 @@ export class Konnect {
     if (plan.kind === 'refused') throw new TenancyError(plan.refused);
     await this.makeOwnTeam(s.actor_id, name, name);
     return { team: name };
-  }
-
-  /**
-   * In `tx`, under the access lock, konnect's app's sign-ins whose sessions just ended because their
-   * person can no longer work in that team (removed, left, unreachable, erased, archived): each that
-   * is still live and has no other open session moves to another of the person's teams, as a switch
-   * moves it (switchTeam): the grant's scope names that team, and a new session opens on it there,
-   * on the same machine, with an access token no one is given, so the app's next
-   * refresh lands there and its devices keep being pushed (LIVE_DEVICE). The ended session's end was
-   * signalled already, which closes the app's stream, so it refreshes. The team is the one they used
-   * last, or else the first by name (appTeamIn), never `leaving`. With none left, the grant is
-   * revoked, as signing out revokes it, so nothing goes on pushing to a sign-in with no session.
-   * Other clients' grants, and agents', are left as they were.
-   */
-  private async moveAppGrantsIn(tx: Q, ended: string[], by: Doer, leaving?: string): Promise<void> {
-    if (!ended.length) return;
-    const rows = (await tx.query<{ actor_id: string; team_id: string; grant_id: string; machine_key: string; place: string | null; redirect_uris: string[] | null }>(
-      `select distinct on (s.grant_id) s.actor_id, s.team_id, s.grant_id, s.machine_key, s.place, c.redirect_uris
-         from session s join actor a on a.id = s.actor_id and a.kind = 'person'
-         join oauth_grant g on g.id = s.grant_id and g.revoked_at is null and g.expires_at > now()
-         join oauth_client c on c.id = g.client_id
-        where s.id = any($1::text[]) and not exists (select 1 from session o where o.grant_id = s.grant_id and o.ended_at is null)
-        order by s.grant_id, s.ended_at desc`, [ended])).rows;
-    for (const r of rows) {
-      if (!appClient(r.redirect_uris, this.appRedirects.devSchemes)) continue;
-      const to = await appTeamIn(tx, r.actor_id, [r.team_id, ...(leaving ? [leaving] : [])]);
-      if (!to) {
-        await tx.query(`update oauth_grant set revoked_at = now(), revoked_by = $2 where id = $1 and revoked_at is null`, [r.grant_id, by]);
-        continue;
-      }
-      await tx.query(`update oauth_grant set scope = $2 where id = $1`, [r.grant_id, grantedScope(to)]);
-      await insertSession(tx, newSessionToken(), {
-        actor: r.actor_id, team: to, machine: r.machine_key, place: r.place, grant: r.grant_id, ttlS: this.oauth.accessTtlS, by,
-      });
-    }
   }
 
   // ---- who holds access: a team's admins see it and change direct grants (W3.6, API8) ----
@@ -4968,9 +4731,7 @@ export class Konnect {
       if (archive && agents.length) await tx.query(`delete from outbox where kind = 'push' and payload->'question'->>'agent' = any($1::text[])`, [agents]);
       await tx.query(`insert into archive_event(target_kind, target_id, archived, done_by) values ($1, $2, $3, $4)`, [kind, name, archive, by]);
       if (!archive) await this.notifyWork(tx);   // every process's worker: the jobs it restores are due again
-      const endedIds = await endUnreachableIn(tx, signal, by);
-      await this.moveAppGrantsIn(tx, endedIds, by);
-      const ended = endedIds.length;
+      const ended = (await endUnreachableIn(tx, signal, by)).length;
       return { teams, agents, ended };
     });
     log.info(`${kind} ${name} ${archive ? 'archived' : 'unarchived'} by ${by}`
@@ -5279,9 +5040,7 @@ export class Konnect {
     const r = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
       await fn(tx, signal);
-      const endedIds = await endUnreachableIn(tx, signal, by);
-      await this.moveAppGrantsIn(tx, endedIds, by);
-      const ended = endedIds.length;
+      const ended = (await endUnreachableIn(tx, signal, by)).length;
       return { ended };
     });
     return { ended: r.ended };
@@ -5296,9 +5055,7 @@ export class Konnect {
     const r = await this.inTransaction(async (tx, signal) => {
       await tx.query(`select pg_advisory_xact_lock($1)`, [ACCESS_LOCK]);
       // konnect finds it, after a change made elsewhere: konnect ends the sessions (W2.20).
-      const endedIds = await endUnreachableIn(tx, signal, SYSTEM_ACTOR);
-      await this.moveAppGrantsIn(tx, endedIds, SYSTEM_ACTOR);
-      const ended = endedIds.length;
+      const ended = (await endUnreachableIn(tx, signal, SYSTEM_ACTOR)).length;
       return { ended };
     });
     return r.ended;
@@ -7589,71 +7346,12 @@ export class Konnect {
   }
 
   /**
-   * Registers the device of the session's person for push (konjir_register_push_device), by its
-   * Expo push token and platform, from whichever of their teams the session is in: the device is the
-   * person's, and is pushed messages from every team they are a member of. Only from konnect's own
-   * app's sign-in (appSession), never a hand-issued session or another client's. Idempotent,
-   * renewing when it was last seen, and noting the sign-in it came from, so pushes stop once that
-   * sign-in is revoked, lapses or has no open session (LIVE_DEVICE; a sign-in moved to another team
-   * keeps its grant, and so its device). One device for each sign-in: any other token registered
-   * from the same grant is forgotten. A token another person registered (the same phone, signed in
-   * as someone else) moves to the caller. A person keeps at most MAX_PUSH_DEVICES: one more forgets
-   * the least recently seen.
-   */
-  async registerPushDevice(sessionId: string, token: string, platform: string): Promise<{ device: PushDevice }> {
-    if (typeof token !== 'string' || !EXPO_PUSH_TOKEN.test(token)) throw new LimitError('token is an Expo push token, ExponentPushToken[…], as the app\'s expo-notifications gives it');
-    if (!(PUSH_PLATFORMS as readonly string[]).includes(platform)) throw new LimitError(`platform is one of ${PUSH_PLATFORMS.join(', ')}`);
-    const s = await this.session(sessionId);
-    this.personsOwn(s, 'registers a device for push');
-    // Only from konnect's app's own sign-in: a device then hears every team the person is in, so no
-    // other client's token, no hand-issued session and no stolen access token of another app's may name one.
-    const { grant_id: grant } = await this.appSession(this.db, sessionId, { does: 'registers a device for push', doing: 'registering a device for push', instead: 'sign in with konnect\'s app' });
-    return this.inTransaction(async (tx) => {
-      await this.pushMember(tx, s);
-      await tx.exec('set local role kj_system');
-      const row = (await tx.query<{ token: string; platform: PushPlatform; created_at: Date | string; last_seen_at: Date | string }>(
-        `insert into push_device(token, actor_id, platform, grant_id) values ($1, $2, $3, $4)
-         on conflict (token) do update set
-           created_at = case when push_device.actor_id = excluded.actor_id then push_device.created_at else clock_timestamp() end,
-           actor_id = excluded.actor_id, platform = excluded.platform, grant_id = excluded.grant_id, last_seen_at = clock_timestamp()
-         returning token, platform, created_at, last_seen_at`, [token, s.actor_id, platform, grant])).rows[0];
-      // One device for each sign-in: the app registering its token again, as it does at launch, evicts any other token named from its grant.
-      await tx.query(`delete from push_device where grant_id = $1 and token <> $2`, [grant, token]);
-      await tx.query(
-        `delete from push_device where actor_id = $1 and token not in (
-           select token from push_device where actor_id = $1 order by last_seen_at desc, token limit $2)`,
-        [s.actor_id, MAX_PUSH_DEVICES]);
-      return { device: { token: row.token, platform: row.platform, created_at: iso(row.created_at)!, last_seen_at: iso(row.last_seen_at)! } };
-    });
-  }
-
-  /**
-   * Forgets a device of the session's person (konjir_unregister_push_device), as the app does when
-   * it signs out: nothing more is pushed to it from any team, and the audit log says so, in the
-   * session's team, by its platform, never its token. `unregistered` is false when the caller had no
-   * such device, whoever else may have.
-   */
-  async unregisterPushDevice(sessionId: string, token: string): Promise<{ unregistered: boolean }> {
-    if (typeof token !== 'string' || !token) throw new LimitError('token is the Expo push token the app registered');
-    const s = await this.session(sessionId);
-    this.personsOwn(s, 'unregisters a device');
-    await this.appSession(this.db, sessionId, { does: 'unregisters a device', doing: 'unregistering a device', instead: 'sign in with konnect\'s app' });
-    return this.inTransaction(async (tx) => {
-      // As konnect's own login, not kj_system: the audit log is written by it alone (0024).
-      const gone = (await tx.query<{ platform: PushPlatform }>(
-        `delete from push_device where token = $1 and actor_id = $2 returning platform`, [token, s.actor_id])).rows[0];
-      if (gone) await audit(tx, s.actor_id, 'push_device.unregistered', { team: s.team, subject: s.actor_id, detail: { platform: gone.platform } });
-      return { unregistered: !!gone };
-    });
-  }
-
-  /**
    * Registers a browser's web push subscription for the session's person (konjir_register_web_push,
-   * migration 0067), as registerPushDevice does a phone's token: only from konnect's own sign-in
-   * (appSession), the person's: in a browser that is konnect's own web sign-in, the session cookie
-   * konnect shares with konnect's pages (konjir-web, prototype item 8), whose token no script holds.
-   * Pushed messages from every team they are a member of while that
-   * sign-in is live. Idempotent, renewing when it was last seen; an endpoint someone else registered
+   * migration 0067): only from konnect's own sign-in (appSession), the person's, the session cookie
+   * konnect shares with konnect's pages (konjir-web, prototype item 8), whose token no script holds;
+   * a subscription then hears every team the person is in, so no other client's token and no
+   * hand-issued session may name one. Pushed messages from every team they are a member of while
+   * that sign-in is live (LIVE_SUBSCRIPTION). Idempotent, renewing when it was last seen; an endpoint someone else registered
    * moves to the caller. One subscription for each sign-in: any other from the same grant is
    * forgotten. The endpoint must be a known push service's (webPushEndpoint), so konnect never posts
    * to an address a caller chose.
@@ -7665,7 +7363,7 @@ export class Konnect {
     if (typeof auth !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(auth)) throw new LimitError('keys.auth is the subscription\'s 16-byte secret in base64url, as PushSubscription.toJSON() gives it');
     const s = await this.session(sessionId);
     this.personsOwn(s, 'subscribes to push');
-    const { grant_id: grant } = await this.appSession(this.db, sessionId, { does: 'subscribes to push', doing: 'subscribing to push', instead: 'sign in with konnect' }, false, { web: true });
+    const { grant_id: grant } = await this.appSession(this.db, sessionId, { does: 'subscribes to push', doing: 'subscribing to push', instead: 'sign in with konnect' });
     return this.inTransaction(async (tx) => {
       await this.pushMember(tx, s);
       await tx.exec('set local role kj_system');
@@ -7689,7 +7387,7 @@ export class Konnect {
     if (typeof endpoint !== 'string' || !endpoint) throw new LimitError('endpoint is the subscription\'s endpoint');
     const s = await this.session(sessionId);
     this.personsOwn(s, 'unsubscribes from push');
-    await this.appSession(this.db, sessionId, { does: 'unsubscribes from push', doing: 'unsubscribing from push', instead: 'sign in with konnect' }, false, { web: true });
+    await this.appSession(this.db, sessionId, { does: 'unsubscribes from push', doing: 'unsubscribing from push', instead: 'sign in with konnect' });
     return this.inTransaction(async (tx) => {
       // As konnect's own login, not kj_system: the audit log is written by it alone (0024).
       const gone = (await tx.query(`delete from web_push_subscription where endpoint = $1 and actor_id = $2 returning endpoint`, [endpoint, s.actor_id])).rows.length > 0;
@@ -7766,7 +7464,7 @@ export class Konnect {
     for (const v of Object.values(agentsAsked ?? {})) if (!(AGENT_NOTIFY_LEVELS as readonly string[]).includes(v)) throw new LimitError(`each agent's choice is one of ${AGENT_NOTIFY_LEVELS.join(', ')}`);
     const s = await this.session(sessionId);
     this.personsOwn(s, 'chooses what they are told of');
-    await this.appSession(this.db, sessionId, { does: 'chooses what they are told of', doing: 'choosing what you are told of', instead: 'sign in with konnect' }, false, { web: true });
+    await this.appSession(this.db, sessionId, { does: 'chooses what they are told of', doing: 'choosing what you are told of', instead: 'sign in with konnect' });
     return this.inTransaction(async (tx) => {
       await this.pushMember(tx, s);
       let muted: string[] | null = null;
@@ -7806,7 +7504,7 @@ export class Konnect {
   async notificationPrefs(sessionId: string): Promise<NotificationPrefs> {
     const s = await this.session(sessionId);
     this.personsOwn(s, 'has notification prefs');
-    await this.appSession(this.db, sessionId, { does: 'has notification prefs', doing: 'notification prefs', instead: 'sign in with konnect' }, false, { web: true });
+    await this.appSession(this.db, sessionId, { does: 'has notification prefs', doing: 'notification prefs', instead: 'sign in with konnect' });
     if (!(await this.isMember(this.db, s.team, s.actor_id))) {
       throw new AccessError(`${s.actor_id} is not a member of kolab ${s.team}: pushes are of its messages, for those who hold access there`);
     }
@@ -7846,7 +7544,7 @@ export class Konnect {
   /**
    * In `tx`, the send's own transaction, one push job for the message just written (pushJob), when
    * push is on here (`push.send`) and a cheap check finds a recipient who is a person, not its
-   * sender, with a live device (LIVE_DEVICE): the job names the message alone, and decides who is
+   * sender, with a live subscription (LIVE_SUBSCRIPTION): the job names the message alone, and decides who is
    * told when it runs. So a message that commits has its push job, whatever becomes of this process
    * after. Returns whether it queued one; the caller wakes the worker once the send commits.
    */
@@ -7856,7 +7554,7 @@ export class Konnect {
     await tx.exec('set local role none');
     const someone = (await tx.query(
       `select 1 from actor a where a.id = any($1::text[]) and a.kind = 'person'
-          and ${HAS_LIVE_DEVICE} limit 1`,
+          and ${HAS_LIVE_WEB} limit 1`,
       [m.recipients])).rows.length > 0;
     await tx.exec('set local role kj_system');
     if (!someone) return false;
@@ -7898,41 +7596,35 @@ export class Konnect {
 
   /**
    * Who of a message's recipients is pushed it, and what each is told (pushJob): each recipient who
-   * is a person, not its sender, with a device whose sign-in is live (registered from any of their
-   * teams), and whom wantsPush says yes to under their prefs in the message's team. `data.team`
-   * names that team, which the app switches to. A person's push carries the message's first words
-   * only while the server's `push.preview` is on and they haven't chosen hide_preview. Someone with
-   * a listen stream open in the message's team on this process (`push.listening`, the server's) is
-   * pushed only in their browsers (webOnly, Pushed), whose worker shows it unless that conversation
-   * is open and in front; their phones are skipped (they see it there). One listening in another
-   * team is pushed as anyone is.
+   * is a person, not its sender, with a browser's subscription whose sign-in is live (registered
+   * from any of their teams), and whom wantsPush says yes to under their prefs in the message's
+   * team. `data.team` names that team, which the app opens. A person's push carries the message's
+   * first words only while the server's `push.preview` is on and they haven't chosen hide_preview.
+   * Someone with konnect open is pushed as anyone is: their browser's service worker shows the push
+   * unless that conversation is open and in front.
    */
-  private async pushNotifications(m: SentMessage): Promise<Pushed[]> {
+  private async pushNotifications(m: SentMessage): Promise<PushNotification[]> {
     const recipients = [...new Set(m.recipients)].filter((r) => r !== m.from);
     if (!recipients.length) return [];
-    const listening = this.push.listening?.() ?? [];
-    const rows = (await this.db.query<{ actor: string; level: NotificationLevel; muted: boolean; hide: boolean; listening: boolean; has_web: boolean }>(
-      `select a.id as actor, coalesce(p.level, $4) as level, coalesce($5::text = any(p.muted), false) as muted,
-              coalesce(p.hide_preview, false) as hide,
-              exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
-              ${HAS_LIVE_WEB} as has_web
+    const rows = (await this.db.query<{ actor: string; level: NotificationLevel; muted: boolean; hide: boolean }>(
+      `select a.id as actor, coalesce(p.level, $3) as level, coalesce($4::text = any(p.muted), false) as muted,
+              coalesce(p.hide_preview, false) as hide
          from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
-          and ${HAS_LIVE_DEVICE}
+          and ${HAS_LIVE_WEB}
         order by a.id`,
-      [m.team, recipients, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows;
+      [m.team, recipients, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows;
     const chosen = rows.filter((r) => wantsPush({
-      kind: m.kind, level: r.level, muted: r.muted, mentioned: m.kind === 'channel' && m.mentions.includes(r.actor), listening: r.listening && !r.has_web,
+      kind: m.kind, level: r.level, muted: r.muted, mentioned: m.kind === 'channel' && m.mentions.includes(r.actor),
     }));
     const title = m.kind === 'dm' ? m.from : `${m.from} in #${m.channel}`;
     const body = this.push.preview ? [...m.message].slice(0, PUSH_PREVIEW_CHARS).join('') : undefined;
     const data: PushData = m.kind === 'dm'
       ? { team: m.team, kind: 'dm', with: m.from, message_id: m.id }
       : { team: m.team, kind: 'channel', channel: m.channel, message_id: m.id };
-    const out: Pushed[] = [];
+    const out: PushNotification[] = [];
     // No words for a person who hides them, whatever the server's own setting.
-    for (const r of chosen) out.push({ actor: r.actor, title, ...(body === undefined || r.hide ? {} : { body }), data, badge: await this.badgeOf(r.actor), ...(r.listening ? { webOnly: true } : {}) });
+    for (const r of chosen) out.push({ actor: r.actor, title, ...(body === undefined || r.hide ? {} : { body }), data, badge: await this.badgeOf(r.actor) });
     return out;
   }
 
@@ -7940,38 +7632,35 @@ export class Konnect {
    * The pushes about one message that its agents' owners get (pushJob), under each owner's prefs
    * for that agent (notification_pref.agents, DEFAULT_AGENT_NOTIFY): for each agent the message is
    * from, to (a direct message) or mentions, whose owner is a person who is a member, with a live
-   * device, not its sender, not told of it already (`already`), not listening in the team, and not
-   * at level none, one push each, the first that applies: with `all`, a direct message to it or a
+   * subscription, not its sender, not told of it already (`already`), and not at level none, one
+   * push each, the first that applies: with `all`, a direct message to it or a
    * mention of it from someone else; with `all` or `stuck`, that it is stuck, either capped (its run
    * at the team's agent_reply_cap) or, the message having reached it, with nothing running as it
    * (agentRunning), at most once an hour for each agent (agents_stuck_pushed, claimed atomically;
    * the slots this job claimed are `held`, which pushJob keeps on the job, so a retry still sends
    * them). A channel the owner muted pushes them nothing. `never` pushes nothing.
    */
-  private async agentPushes(m: SentMessage, already: string[], held: Set<string>): Promise<Pushed[]> {
+  private async agentPushes(m: SentMessage, already: string[], held: Set<string>): Promise<PushNotification[]> {
     const concerned = [m.from, ...(m.kind === 'dm' ? [m.to] : m.mentions)];
     const readers = await this.readersAmong(this.db, m.team, concerned);
     const owners = [...new Set(readers.values())].filter((o) => o !== m.from && !already.includes(o));
     if (!owners.length) return [];
     const listening = this.push.listening?.() ?? [];
-    const rows = new Map((await this.db.query<{ actor: string; level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean; muted: boolean; has_web: boolean }>(
-      `select a.id as actor, coalesce(p.level, $4) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
-              coalesce($5::text = any(p.muted), false) as muted,
-              exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
-              ${HAS_LIVE_WEB} as has_web
+    const rows = new Map((await this.db.query<{ actor: string; level: NotificationLevel; hide: boolean; agents: Record<string, string>; muted: boolean }>(
+      `select a.id as actor, coalesce(p.level, $3) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
+              coalesce($4::text = any(p.muted), false) as muted
          from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
         where a.id = any($2::text[]) and a.kind = 'person'
-          and ${HAS_LIVE_DEVICE}`,
-      [m.team, owners, listening, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows.map((r) => [r.actor, r]));
+          and ${HAS_LIVE_WEB}`,
+      [m.team, owners, DEFAULT_NOTIFICATION_LEVEL, m.kind === 'channel' ? m.channel_id : null])).rows.map((r) => [r.actor, r]));
     const cap = await this.agentReplyCapIn(this.db, m.team);
-    const out: Pushed[] = [];
+    const out: PushNotification[] = [];
     const done = new Set<string>();
     for (const agent of [...new Set(concerned)]) {
       const owner = readers.get(agent);
       const r = owner ? rows.get(owner) : undefined;
       // A channel the owner muted pushes them nothing of it, of their agents neither.
-      if (!owner || !r || done.has(owner) || r.level === 'none' || (r.listening && !r.has_web) || r.muted) continue;
+      if (!owner || !r || done.has(owner) || r.level === 'none' || r.muted) continue;
       const choice = (AGENT_NOTIFY_LEVELS as readonly string[]).includes(r.agents[agent]) ? r.agents[agent] as AgentNotifyLevel : DEFAULT_AGENT_NOTIFY;
       if (choice === 'never') continue;
       const reached = agent !== m.from;
@@ -8000,7 +7689,6 @@ export class Konnect {
       out.push({
         actor: owner, title, ...(body === undefined ? {} : { body }), badge: await this.badgeOf(owner),
         data: { team: m.team, kind: 'agent', agent, reason, message_id: m.id, ...(m.kind === 'dm' ? { with: agent === m.from ? m.to : m.from } : { channel: m.channel }) },
-        ...(r.listening ? { webOnly: true } : {}),
       });
     }
     return out;
@@ -8008,28 +7696,24 @@ export class Konnect {
 
   /**
    * The push that `said.agent` said it is stuck in `team` (agentSaidStuck), to its owner alone, a
-   * person who is a member with a live device, under their prefs as a message's stuck push is
-   * (agentPushes): none at level none, while they listen in the team, or with `never` for the agent;
+   * person who is a member with a live subscription, under their prefs as a message's stuck push is
+   * (agentPushes): none at level none, or with `never` for the agent;
    * and at most once an hour for each agent, the same hour a message's stuck push claims
    * (agents_stuck_pushed; a slot this job claimed already, `held`, is its own on a retry). Its body is
    * the line the agent gave for its owner, unless previews are off here or for the owner; then, and
    * with no line, words of konnect's own.
    */
-  private async saidPush(team: string, said: NonNullable<PushPayload['said']>, held: Set<string>): Promise<Pushed[]> {
+  private async saidPush(team: string, said: NonNullable<PushPayload['said']>, held: Set<string>): Promise<PushNotification[]> {
     const { agent, state } = said;
     const owner = (await this.readersAmong(this.db, team, [agent])).get(agent);
     if (!owner) return [];
-    const listening = this.push.listening?.() ?? [];
-    const r = (await this.db.query<{ level: NotificationLevel; hide: boolean; agents: Record<string, string>; listening: boolean; has_web: boolean }>(
-      `select coalesce(p.level, $4) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents,
-              exists (select 1 from session s left join oauth_grant g on g.id = s.grant_id
-                       where s.id = any($3::text[]) and s.actor_id = a.id and s.team_id = $1 and ${OPEN_SESSION}) as listening,
-              ${HAS_LIVE_WEB} as has_web
+    const r = (await this.db.query<{ level: NotificationLevel; hide: boolean; agents: Record<string, string> }>(
+      `select coalesce(p.level, $3) as level, coalesce(p.hide_preview, false) as hide, coalesce(p.agents, '{}'::jsonb) as agents
          from actor a left join notification_pref p on p.team_id = $1 and p.actor_id = a.id
         where a.id = $2 and a.kind = 'person'
-          and ${HAS_LIVE_DEVICE}`,
-      [team, owner, listening, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
-    if (!r || r.level === 'none' || (r.listening && !r.has_web)) return [];
+          and ${HAS_LIVE_WEB}`,
+      [team, owner, DEFAULT_NOTIFICATION_LEVEL])).rows[0];
+    if (!r || r.level === 'none') return [];
     const choice = (AGENT_NOTIFY_LEVELS as readonly string[]).includes(r.agents[agent]) ? r.agents[agent] as AgentNotifyLevel : DEFAULT_AGENT_NOTIFY;
     if (choice === 'never') return [];
     const slot = `${owner} ${agent}`;
@@ -8039,16 +7723,16 @@ export class Konnect {
     }
     const note = this.push.preview && !r.hide ? stateNote(said.note) : undefined;
     const body = note ?? (state === 'blocked' ? 'It waits for your answer, where it runs.' : 'Its last turn ended in an error, and it does nothing more until you look.');
-    return [{ actor: owner, title: `${agentDisplay(agent, owner)} is stuck`, body, badge: await this.badgeOf(owner), data: { team: team, kind: 'agent', agent, reason: state }, ...(r.listening ? { webOnly: true } : {}) }];
+    return [{ actor: owner, title: `${agentDisplay(agent, owner)} is stuck`, body, badge: await this.badgeOf(owner), data: { team: team, kind: 'agent', agent, reason: state } }];
   }
 
   /**
    * An agent's own session said it is stuck (konjir_say_state with blocked or failed; the server
    * calls this when it starts saying so, never at each repeat): queues one push job for its owner
    * (saidPush), which decides as it runs whether they are told. Nothing is queued while push is off
-   * here, for an agent with no owner who is a person and a member with a live device (an
+   * here, for an agent with no owner who is a person and a member with a live subscription (an
    * organization's agent has none), while the hour's stuck push for the agent is spent, or while a
-   * job for the agent already waits, or while its owner listens in the team. The job carries the
+   * job for the agent already waits. The job carries the
    * agent's line for its owner, at most MAX_AGENT_STATE_NOTE characters, unless previews are off here
    * or by the owner's choice (saidPush looks again as it sends), and is gone once it has run, when
    * the team or the agent is archived, and when its owner deletes their account. A person's session
@@ -8064,15 +7748,8 @@ export class Konnect {
       if (!owner) return false;
       const device = (await tx.query(
         `select 1 from actor a where a.id = $1 and a.kind = 'person'
-            and ${HAS_LIVE_DEVICE}`, [owner])).rows.length > 0;
+            and ${HAS_LIVE_WEB}`, [owner])).rows.length > 0;
       if (!device) return false;
-      // Listening in the team, they see it there: no job is queued that would push no one, however often the agent's state flips;
-      // unless a browser of theirs would still be pushed (Pushed: its worker decides whether to show it).
-      const heard = this.push.listening?.() ?? [];
-      if (heard.length && (await tx.query(
-        `select 1 from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($3::text[]) and s.actor_id = $2 and s.team_id = $1 and ${OPEN_SESSION}
-            and not exists (select 1 from actor a where a.id = $2 and ${HAS_LIVE_WEB}) limit 1`,
-        [me.team, owner, heard])).rows.length) return false;
       await tx.exec('set local role kj_system');
       const spent = (await tx.query(
         `select 1 from notification_pref p where p.team_id = $1 and p.actor_id = $2
@@ -8137,8 +7814,8 @@ export class Konnect {
   /**
    * A push job's work, in the outbox's push lane (drainOutbox): the message it names read again
    * (messageForPush), who is told and what decided now (pushNotifications), and each person's push
-   * to each of their live devices, through `push.send`, PUSH_BATCH at a time. A device whose token
-   * comes back unregistered is forgotten. Each batch sent is recorded on the job, so a job retried
+   * to each of their browsers' live subscriptions, through `push.send`, PUSH_BATCH at a time. A
+   * subscription that comes back unregistered is forgotten. Each batch sent is recorded on the job, so a job retried
    * after the service failed part way (send throws: the job is tried again with its own backoff,
    * PUSH_MAX_ATTEMPTS times, then dropped) sends each once. With push off on this process from the
    * start (no `push.send`), it is dropped, and says so; so is one older than PUSH_MAX_AGE_S (an
@@ -8163,7 +7840,7 @@ export class Konnect {
     // The stuck slots it claims are kept on the job before anything is sent, so a retry sends them still.
     const held = new Set(p.stuck ?? []);
     const before = held.size;
-    let notifications: Pushed[];
+    let notifications: PushNotification[];
     if (p.message) {
       const m = await this.messageForPush(p.message, p.kind ?? 'dm');
       if (!m) return;
@@ -8176,21 +7853,16 @@ export class Konnect {
     if (held.size > before) await this.db.query(`update outbox set payload = jsonb_set(payload, '{stuck}', $2::jsonb) where claim = $1`, [claim.token, JSON.stringify([...held])]);
     if (!notifications.length) return;
     const sent = new Set(p.sent ?? []);
-    // Each person's devices, then their browsers' web push subscriptions (0067).
-    const devices = (await this.db.query<{ token: string; actor_id: string; p256dh: string | null; auth: string | null }>(
-      `select * from (
-         select d.token, d.actor_id, null::text as p256dh, null::text as auth from push_device d left join oauth_grant dg on dg.id = d.grant_id
-          where d.actor_id = any($1::text[]) and ${LIVE_DEVICE}
-         union all
-         select d.endpoint, d.actor_id, d.p256dh, d.auth from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id
-          where d.actor_id = any($1::text[]) and ${LIVE_DEVICE}) t
-        order by actor_id, token`,
+    // Each person's browsers' web push subscriptions (0067).
+    const subscriptions = (await this.db.query<{ endpoint: string; actor_id: string; p256dh: string; auth: string }>(
+      `select d.endpoint, d.actor_id, d.p256dh, d.auth from web_push_subscription d left join oauth_grant dg on dg.id = d.grant_id
+        where d.actor_id = any($1::text[]) and ${LIVE_SUBSCRIPTION}
+        order by d.actor_id, d.endpoint`,
       [notifications.map((n) => n.actor)])).rows;
     const of = new Map(notifications.map((n) => [n.actor, n]));
-    // A person listening in the team (webOnly): their browsers alone, never their phones.
-    const messages: PushMessage[] = devices.filter((d) => !sent.has(d.token) && !(of.get(d.actor_id)!.webOnly && !d.p256dh)).map((d) => {
-      const { actor: _, webOnly: __, ...n } = of.get(d.actor_id)!;
-      return { to: d.token, ...n, sound: 'default' as const, ...(d.p256dh && d.auth ? { web: { p256dh: d.p256dh, auth: d.auth } } : {}) };
+    const messages: PushMessage[] = subscriptions.filter((d) => !sent.has(d.endpoint)).map((d) => {
+      const { actor: _, ...n } = of.get(d.actor_id)!;
+      return { to: d.endpoint, ...n, web: { p256dh: d.p256dh, auth: d.auth } };
     });
     for (let i = 0; i < messages.length; i += PUSH_BATCH) {
       claim.check();
@@ -8205,9 +7877,7 @@ export class Konnect {
         else log.warn(`a push of ${p.message ? `message ${p.message}` : `agent ${p.said!.agent}'s state`} in team ${job.team_id} was refused: ${t?.error ?? 'no ticket came back for it'}`, { event: 'push_refused', team: job.team_id, error: t?.error });
       });
       if (gone.length) {
-        const forgot = await this.db.query(`delete from push_device where token = any($1::text[]) returning token`, [gone]);
-        if (forgot.rows.length) log.info(`forgot ${forgot.rows.length} device(s) Expo says are no longer registered`, { event: 'push_device_forgotten', team: job.team_id, devices: forgot.rows.length });
-        // A push service's 404 or 410 (0067): the subscription is gone, as a device Expo no longer knows.
+        // A push service's 404 or 410 (0067): the subscription is gone.
         const ended = await this.db.query(`delete from web_push_subscription where endpoint = any($1::text[]) returning endpoint`, [gone]);
         if (ended.rows.length) log.info(`forgot ${ended.rows.length} web push subscription(s) their push service says are gone`, { event: 'web_push_forgotten', team: job.team_id, subscriptions: ended.rows.length });
       }
@@ -8594,25 +8264,6 @@ async function endUnreachableIn(tx: Q, signal: Signal, by: Doer): Promise<string
      returning s.id`, [by]);
   for (const { id } of r.rows) await signal({ session: 'ended', id });   // the id is the sessionKey
   return r.rows.map((x) => x.id);
-}
-
-/**
- * In `q`, the team a person's sign-in through konnect's app moves to (moveAppGrantsIn): of the teams
- * they are a member of by their own access, live, and not `except`, the one they used last (their
- * newest session there, on any machine), or else the first by name; undefined with none.
- */
-async function appTeamIn(q: Q, person: string, except: string[]): Promise<string | undefined> {
-  const ids: string[] = [];
-  for (const id of await reachableIn(q, person)) {
-    if (except.includes(id)) continue;
-    if ((await q.query(`select 1 where ${archivedTeamSql('$1::text')}`, [id])).rows.length) continue;
-    if ((await ownerAccess(q, person, id)).level) ids.push(id);
-  }
-  if (!ids.length) return undefined;
-  const last = (await q.query<{ team_id: string }>(
-    `select team_id from session where actor_id = $1 and team_id = any($2::text[])
-      order by coalesce(last_used_at, started_at) desc, id limit 1`, [person, ids])).rows[0]?.team_id;
-  return last ?? ids.sort()[0];
 }
 
 /**

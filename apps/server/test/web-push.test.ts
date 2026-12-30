@@ -2,12 +2,12 @@
 // encryption against the RFC's own example, VAPID signing, and a push from a message through the
 // outbox to a mock push service on this machine, which decrypts it with the subscription's private
 // key; a 410 from it forgets the subscription.
-import { createECDH, randomBytes } from 'node:crypto';
+import { createECDH, createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@jest/globals';
-import { webPushEndpoint } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
+import { webPushEndpoint, type Konnect } from '@konjir/engine';
+import { closeAtEnd, openKonnect, webSignIn } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
 import { decryptPush, encryptPush, makeVapidKeys, vapidAuthorization, verifyVapid } from '../src/web-push.js';
 
@@ -61,17 +61,28 @@ function subscription(endpoint: string) {
   return { endpoint, keys: { p256dh: b64u(ecdh.getPublicKey()), auth: b64u(randomBytes(16)) }, privateKey: ecdh.getPrivateKey() };
 }
 
+/** `person`'s sign-in through another app on their own computer (a loopback redirect, `choose:team`): its access token. */
+async function otherAppSignIn(konnect: Konnect, person: string, team: string) {
+  const redirectUri = 'http://127.0.0.1:8123/callback';
+  const client = (await konnect.registerClient({ name: 'Another app', redirectUris: [redirectUri] })).id;
+  const verifier = randomBytes(32).toString('base64url');
+  const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'konjir choose:team' });
+  const { csrf } = await konnect.identifyAuthorization(binding, state, person);
+  const { code } = await konnect.consentPerson(binding, csrf, { team });
+  return (await konnect.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier })).accessToken;
+}
+
 test('a direct message is pushed to the recipient\'s web push subscription, encrypted to it and VAPID-signed; a 410 forgets it', async () => {
   const konnect = await openKonnect();
   await konnect.addActor('ann');
   await konnect.addActor('bo');
   await konnect.createTeam('hub', { owner: 'ann' });
   await konnect.grant('hub', 'bo', 'write');
-  const server = await startServer({ adminToken: null, konnect, webRoot: null, push: { accessToken: null, preview: true, web: { vapid: null, subject: 'https://team.example', localEndpoints: true } } });
+  const server = await startServer({ adminToken: null, konnect, webRoot: null, push: { preview: true, web: { vapid: null, subject: 'https://team.example', localEndpoints: true } } });
   closeAtEnd(server);
   const vapid = (await konnect.db.query<{ public_key: string }>(`select public_key from web_push_vapid`)).rows[0].public_key;
   const service = await mockPushService();
-  const ann = await appSignIn(konnect, 'ann', 'hub');
+  const ann = await webSignIn(konnect, 'ann', 'hub');
   const sub = subscription(`${service.origin}/push/ann-1`);
   const { subscription: saved } = await konnect.registerWebPush(ann.access, sub);
   expect(saved.endpoint).toBe(sub.endpoint);
@@ -107,7 +118,7 @@ test('the VAPID key pair: made once and kept; a key given in its place drops eve
   await konnect.addActor('ann');
   await konnect.createTeam('hub', { owner: 'ann' });
   konnect.push.localEndpoints = true;
-  await konnect.registerWebPush((await appSignIn(konnect, 'ann', 'hub')).access, subscription('http://127.0.0.1:9/push/a'));
+  await konnect.registerWebPush((await webSignIn(konnect, 'ann', 'hub')).access, subscription('http://127.0.0.1:9/push/a'));
   const given = makeVapidKeys();
   expect(await konnect.webPushVapid(given, makeVapidKeys)).toStrictEqual({ ...given, dropped: 1 });
   // Given, the private key lives in the environment alone.
@@ -122,7 +133,7 @@ test('only konnect\'s own sign-in subscribes, a person\'s, with a subscription\'
   const sub = subscription('http://127.0.0.1:9/push/a');
   const handIssued = await konnect.openSession('ann', { team: 'hub' });
   await expect(konnect.registerWebPush(handIssued, sub)).rejects.toThrow('this session is no sign-in through an app');
-  const ann = (await appSignIn(konnect, 'ann', 'hub')).access;
+  const ann = (await webSignIn(konnect, 'ann', 'hub')).access;
   await expect(konnect.registerWebPush(ann, { ...sub, keys: { ...sub.keys, auth: 'short' } })).rejects.toThrow('keys.auth');
   await expect(konnect.registerWebPush(ann, { ...sub, endpoint: 'https://evil.example/x' })).rejects.toThrow('endpoint is the subscription\'s endpoint');
   await konnect.registerWebPush(ann, sub);
@@ -137,12 +148,10 @@ test('konnect in a browser subscribes with konnect\'s own web sign-in, the sessi
   konnect.push.localEndpoints = true;
   const sub = subscription('http://127.0.0.1:9/push/web');
   // A grant of konnect's own web client, konjir-web, as its sign-in page leaves one (web.controller.ts's callback).
-  const signIn = await appSignIn(konnect, 'ann', 'hub');
-  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [signIn.session]);
-  const web = signIn.access;
+  const web = (await webSignIn(konnect, 'ann', 'hub')).access;
   expect((await konnect.registerWebPush(web, sub)).subscription.endpoint).toBe(sub.endpoint);
   expect(await konnect.unregisterWebPush(web, sub.endpoint)).toStrictEqual({ unregistered: true });
-  // Another app on the person's computer (a loopback redirect): not konnect's.
-  const other = (await appSignIn(konnect, 'ann', 'hub', { redirectUri: 'http://127.0.0.1:8123/callback' })).access;
+  // Another app on the person's computer (a loopback redirect, as konnect's CLI's): not konnect's.
+  const other = await otherAppSignIn(konnect, 'ann', 'hub');
   await expect(konnect.registerWebPush(other, sub)).rejects.toThrow('is for konnect\'s own app only');
 });

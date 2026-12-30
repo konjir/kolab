@@ -4,11 +4,11 @@
 // (teamSession): its own session there, its access checked as any session's is, its token derived
 // from the web session's, renewed in place as that rotates, and ended with it. A team the person
 // isn't a member of is refused, and so is any other kind of session.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@jest/globals';
 import { ADMIN_DOER } from '@konjir/types';
-import { AccessError, Konnect, teamToken, webMachine } from '../src/index.js';
-import { appSignIn, openKonnect, rejection } from '../src/testing.js';
+import { AccessError, Konnect, teamToken } from '../src/index.js';
+import { openKonnect, rejection, webSignIn as signIn } from '../src/testing.js';
 
 const by = { by: ADMIN_DOER };
 
@@ -24,11 +24,17 @@ async function world() {
 }
 
 /** Ann's sign-in to konnect's web pages, in hub, as its callback leaves one: a grant of konjir-web, on a browser's machine. */
-async function webSignIn(konnect: Konnect, person = 'ann', k = 'hub') {
-  const s = await appSignIn(konnect, person, k);
-  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [s.session]);
-  await konnect.db.query(`update session set machine_key = $2 where id = $1`, [s.session, webMachine(randomBytes(32).toString('base64url'))]);
-  return s;
+const webSignIn = (konnect: Konnect, person = 'ann', k = 'hub') => signIn(konnect, person, k);
+
+/** Ann's sign-in from another client on her own machine (a loopback redirect, as konnect's CLI's is), in hub: its access token. */
+async function cliSignIn(konnect: Konnect, person = 'ann', k = 'hub') {
+  const redirectUri = 'http://127.0.0.1:9/cb';
+  const client = (await konnect.registerClient({ name: 'konnect', redirectUris: [redirectUri] })).id;
+  const verifier = randomBytes(32).toString('base64url');
+  const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'konjir choose:kolab' });
+  const { csrf } = await konnect.identifyAuthorization(binding, state, person);
+  const { code } = await konnect.consentPerson(binding, csrf, { team: k });
+  return (await konnect.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier })).accessToken;
 }
 
 const row = async (konnect: Konnect, id: string) => (await konnect.db.query<{ team_id: string; team_of: string | null; ended_at: Date | null; grant_id: string; machine_key: string }>(
@@ -75,8 +81,8 @@ test('only a person\'s live web session makes team sessions: an agent\'s, a hand
   expect(await rejection(konnect.teamSession(agentToken, 'ops'))).toMatch(/is an agent/);
   const handIssued = await konnect.openSession('ann', { team: 'hub', ...by });
   expect(await rejection(konnect.teamSession(handIssued, 'ops'))).toMatch(/for a person's sign-in to konnect in a browser/);
-  const app = await appSignIn(konnect, 'ann', 'hub');
-  expect(await rejection(konnect.teamSession(app.access, 'ops'))).toMatch(/for a person's sign-in to konnect in a browser/);
+  const cli = await cliSignIn(konnect);
+  expect(await rejection(konnect.teamSession(cli, 'ops'))).toMatch(/for a person's sign-in to konnect in a browser/);
   const web = await webSignIn(konnect);
   const ops = await konnect.teamSession(web.access, 'ops');
   expect(await rejection(konnect.teamSession(ops, 'hub'))).toMatch(/for a person's sign-in to konnect in a browser/);

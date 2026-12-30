@@ -1,6 +1,6 @@
 // A person deletes their own account (konjir_delete_my_account, migration 0060; Lee's decision of
-// 2026-11-23, "remove me, keep my words"), from konnect's app, naming themselves. They leave every
-// team, their sign-ins, sessions and push devices end, their agents go, and their identity and
+// 2026-11-23, "remove me, keep my words"), from konnect's app, in a browser, naming themselves. They leave every
+// team, their sign-ins, sessions and push subscriptions end, their agents go, and their identity and
 // profile are deleted; a team only they were in is erased. Their id, the GitHub login they signed
 // up with, is re-keyed to an opaque one, `deleted-<random>`, on every row that names it, their
 // agents' too: what they and their agents sent stays, from that id, shown as from a deleted
@@ -8,10 +8,11 @@
 // in later is a new person, with nothing of the old one's. Refused while anything would be left
 // that someone else is in or nobody could administer, each named with what to do, to anyone but
 // the person themselves, and to an agent's or any other sign-in; and nothing changes.
+import { createHash, randomBytes } from 'node:crypto';
 import { expect, jest, test } from '@jest/globals';
 import { ACTOR_ID_COLUMNS, AccountDeletionBlocked, ERASED_WITH_TEAM, retiredNameViolation, sessionKey } from '@konjir/engine';
 import { AUDIT_ACTIONS } from '@konjir/types';
-import { appSignIn, openKonnect, rejection, testStore, type Store, type TestKonnect } from '@konjir/engine/testing';
+import { openKonnect, rejection, testStore, webSignIn, type Store, type TestKonnect } from '@konjir/engine/testing';
 
 const GITHUB = (subject: string, login: string) => ({ provider: 'github', subject, login });
 const DELETED = /^deleted-[0-9a-f]{12}$/;
@@ -19,8 +20,8 @@ const POSTGRES = !!process.env.KONJIR_TEST_DATABASE_URL;
 
 /**
  * Ann owns `anns`, where Bo writes and Bo's agent too; Bo owns `bos`, which only he and his agent
- * are in. Both signed up with GitHub and are signed in through konnect's app, Bo with a push
- * device. They have talked: a DM each way, a channel message each, and one from Bo's agent.
+ * are in. Both signed up with GitHub and are signed in to konnect's app, in a browser, Bo's
+ * subscribed to push. They have talked: a DM each way, a channel message each, and one from Bo's agent.
  */
 async function world(store: Store = {}) {
   const k = await openKonnect(store);
@@ -31,10 +32,10 @@ async function world(store: Store = {}) {
   await k.grant('anns', 'bo', 'write');
   await k.grant('anns', 'bo-claude', 'write');
   await k.grant('bos', 'bo-claude', 'write');
-  const ann = await appSignIn(k, 'ann', 'anns');
-  const bo = await appSignIn(k, 'bo', 'anns');
+  const ann = await webSignIn(k, 'ann', 'anns');
+  const bo = await webSignIn(k, 'bo', 'anns');
   const agent = await k.openSession('bo-claude', { team: 'anns' });
-  await k.registerPushDevice(bo.access, 'ExponentPushToken[bo-phone]', 'ios');
+  await k.registerWebPush(bo.access, { endpoint: 'https://fcm.googleapis.com/fcm/send/bo-browser', keys: { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) } });
   const hi = await k.sendMessage(ann.access, 'bo', 'Hi Bo');
   await k.sendMessage(bo.access, 'ann', 'Hi Ann', { replyTo: hi.id });
   await k.sendChannelMessage(ann.access, 'general', 'Standup at ten, @bo', { mentions: ['bo'] });
@@ -43,6 +44,18 @@ async function world(store: Store = {}) {
   const ended: string[] = [];
   k.onEvent((e) => { if ('session' in e && e.session === 'ended') ended.push(e.id); });
   return { k, ann, bo, agent, ended };
+}
+
+/** A person's sign-in from a client of their own machine (a loopback redirect, as konnect's CLI's is), which registers itself. */
+async function cliSignIn(k: TestKonnect, person: string, team: string) {
+  const redirectUri = 'http://127.0.0.1:9/cb';
+  const client = (await k.registerClient({ name: 'konnect', redirectUris: [redirectUri] })).id;
+  const verifier = randomBytes(32).toString('base64url');
+  const { binding, state } = await k.beginAuthorization({ provider: 'github', clientId: client, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'konjir choose:kolab' });
+  const { csrf } = await k.identifyAuthorization(binding, state, person);
+  const { code } = await k.consentPerson(binding, csrf, { team });
+  const t = await k.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier });
+  return { access: t.accessToken, refresh: t.refreshToken, client, session: t.session };
 }
 
 const count = async (k: TestKonnect, sql: string, params: unknown[] = []) => Number((await k.db.query<{ n: string }>(`select count(*) as n from ${sql}`, params)).rows[0].n);
@@ -77,25 +90,30 @@ async function naming(k: TestKonnect, ids: string[]): Promise<string[]> {
   return out;
 }
 
-test('a person deletes their account: they leave every team, a team only they were in is erased, every sign-in, session and device ends, and their identity and profile go', async () => {
+test('a person deletes their account: they leave every team, a team only they were in is erased, every sign-in, session and push subscription ends, and their identity and profile go', async () => {
   const { k, ann, bo, agent, ended } = await world();
-  expect(await k.deleteOwnAccount(bo.access, 'bo')).toStrictEqual({ deleted: 'bo', left: ['anns'], erased: ['bos'], agents: 1, revoked: 1, ended: 2, devices: 1 });
+  // Each has another sign-in too, from a client that registered itself (as konnect's CLI does).
+  const boCli = await cliSignIn(k, 'bo', 'anns');
+  const annCli = await cliSignIn(k, 'ann', 'anns');
+  expect(await k.deleteOwnAccount(bo.access, 'bo')).toStrictEqual({ deleted: 'bo', left: ['anns'], erased: ['bos'], agents: 1, revoked: 2, ended: 3, devices: 1 });
 
   // Every session of theirs and their agent's ended, and was told; none answers now.
-  expect(ended).toEqual(expect.arrayContaining([bo.session, sessionKey(agent)]));
+  expect(ended).toEqual(expect.arrayContaining([bo.session, boCli.session, sessionKey(agent)]));
   expect(await k.sessionOpen(bo.access)).toBe(false);
+  expect(await k.sessionOpen(boCli.access)).toBe(false);
   expect(await rejection(k.readMessages(agent))).toMatch(/session/);
-  // The sign-in is revoked and its refresh tokens gone: no refresh renews it.
-  expect(await rejection(k.refreshGrant({ refreshToken: bo.refresh, clientId: bo.client }))).toMatch(/invalid_grant|refresh token is unknown|invalid_client/);
+  // Each sign-in is revoked and its refresh tokens gone: no refresh renews it.
+  for (const s of [bo, boCli]) expect(await rejection(k.refreshGrant({ refreshToken: s.refresh, clientId: s.client }))).toMatch(/invalid_grant|refresh token is unknown|invalid_client/);
   const [gone] = await deletedId(k);
   expect(gone).toMatch(DELETED);
   expect(await count(k, `oauth_grant where person_id = $1 and revoked_at is null`, [gone])).toBe(0);
   expect(await count(k, `oauth_refresh_token t join oauth_grant g on g.id = t.grant_id where g.person_id = $1`, [gone])).toBe(0);
-  // The app's registration only Bo used went; Ann's stays.
-  expect(await count(k, `oauth_client where id = $1`, [bo.client])).toBe(0);
-  expect(await count(k, `oauth_client where id = $1`, [ann.client])).toBe(1);
-  // Push devices, grants, the identity: none left. The team only Bo was in is gone.
-  expect(await count(k, `push_device where actor_id = $1`, [gone])).toBe(0);
+  // The client's registration only Bo used went; Ann's stays, and her sign-ins with it.
+  expect(await count(k, `oauth_client where id = $1`, [boCli.client])).toBe(0);
+  expect(await count(k, `oauth_client where id = $1`, [annCli.client])).toBe(1);
+  expect([await k.sessionOpen(ann.access), await k.sessionOpen(annCli.access)]).toStrictEqual([true, true]);
+  // Push subscriptions, grants, the identity: none left. The team only Bo was in is gone.
+  expect(await count(k, `web_push_subscription`)).toBe(0);
   expect(await count(k, `team_grant where user_id = $1 or agent_id like $2`, [gone, `${gone}-%`])).toBe(0);
   expect(await count(k, `identity where actor_id = $1 or subject = '22'`, [gone])).toBe(0);
   expect(await count(k, `team where id = 'bos'`)).toBe(0);
@@ -127,7 +145,7 @@ test('a person deletes their account: they leave every team, a team only they we
   // The audit log records the event, with counts, never the person's data; every row of it that
   // named Bo names the new id now.
   const audited = (await k.auditLog({ subject: gone })).find((e) => e.action === 'account.deleted')!;
-  expect(audited).toMatchObject({ action: 'account.deleted', team: null, subject: gone, by: gone, detail: { left: 1, erased: 1, agents: 1, revoked: 1, ended: 2, devices: 1 } });
+  expect(audited).toMatchObject({ action: 'account.deleted', team: null, subject: gone, by: gone, detail: { left: 1, erased: 1, agents: 1, revoked: 2, ended: 3, devices: 1 } });
   expect(Object.keys(audited.detail!).sort()).toStrictEqual(['agents', 'devices', 'ended', 'erased', 'left', 'revoked']);
   expect(JSON.stringify(audited)).not.toMatch(/github|"bo"/);
   expect(await k.auditLog({ subject: 'bo' })).toStrictEqual([]);
@@ -213,18 +231,20 @@ test('the old id is never handed out again, in any case, nor `<old>-x`; the same
   await expect(k.db.query(`update message set sent_by = 'ann' where sent_by = $1`, [gone])).rejects.toThrow(/never edited or removed/);
 });
 
-test('only the person, from their own sign-in through konnect\'s app, naming themselves: never another person, an agent, or any other sign-in, and nothing changes', async () => {
+test('only the person, from their own sign-in to konnect\'s app, naming themselves: never another person, an agent, or any other sign-in, and nothing changes', async () => {
   const { k, ann, bo, agent } = await world();
   const handIssued = await k.openSession('bo', { team: 'anns' });
   expect(await rejection(k.deleteOwnAccount(agent, 'bo'))).toMatch(/AccessError: bo-claude is an agent: only a person deletes their account/);
   expect(await rejection(k.deleteOwnAccount(agent, 'bo-claude'))).toMatch(/AccessError: bo-claude is an agent/);
   expect(await rejection(k.deleteOwnAccount(handIssued, 'bo'))).toMatch(/AccessError: this session is no sign-in through an app: deleting an account is for konnect's own app/);
+  // Another client's sign-in, his own though it is (konnect's CLI's, say): only konnect's own app's deletes an account.
+  expect(await rejection(k.deleteOwnAccount((await cliSignIn(k, 'bo', 'anns')).access, 'bo'))).toMatch(/AccessError: deleting an account is for konnect's own app only: sign in with konnect/);
   // Another person's sign-in can only ever name its own account.
   expect(await rejection(k.deleteOwnAccount(ann.access, 'bo'))).toMatch(/TenancyError: name the account to delete: type ann/);
   expect(await rejection(k.deleteOwnAccount(bo.access, ''))).toMatch(/name the account to delete: type bo/);
   expect(await rejection(k.deleteOwnAccount(bo.access, undefined as unknown as string))).toMatch(/name the account to delete/);
   // Signed out, its token reaches nothing.
-  const other = await appSignIn(k, 'bo', 'anns');
+  const other = await webSignIn(k, 'bo', 'anns');
   await k.endSession(other.access);
   expect(await rejection(k.deleteOwnAccount(other.access, 'bo'))).toMatch(/RoleError: no open session/);
   // A Konjir admin is refused until another admin revokes that.
@@ -455,7 +475,7 @@ test('who last wrote a team\'s guidance deletes their account: in a team since a
   await k.createTeam('old', { owner: 'ann' });
   await k.grant('old', 'bo', 'read');
   await k.createTeam('quiet', { owner: 'ann' });
-  const ann = await appSignIn(k, 'ann', 'quiet');
+  const ann = await webSignIn(k, 'ann', 'quiet');
   await k.setTeamGuidance(await k.openSession('ann', { team: 'old' }), 'Old.');
   await k.archive({ team: 'old' });
   await k.setTeamGuidance(await k.openSession('ann', { team: 'web' }), 'Web.');

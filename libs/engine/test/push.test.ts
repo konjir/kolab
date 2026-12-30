@@ -1,21 +1,27 @@
-// Push notifications to konnect's phone app (S4, migration 0058): a person registers their app's
-// Expo push token in a team and chooses what they are told of there; each message sent through this
-// konnect queues, in the send's own transaction, one push job naming the message alone when someone it
-// reaches has a live device; the job, in the outbox's push lane, reads the message again, decides who
-// is pushed it under their prefs, and sends it through the sender the server gives (Expo's push API,
-// mocked here), forgetting devices that are no longer registered and retrying with its own backoff.
+// Push notifications to konnect in a browser (S4, migrations 0058 and 0067): a person's browser
+// subscribes to web push from their sign-in to konnect, and they choose what they are told of in each
+// team; each message sent through this konnect queues, in the send's own transaction, one push job
+// naming the message alone when someone it reaches has a live subscription; the job, in the outbox's
+// push lane, reads the message again, decides who is pushed it under their prefs, and sends it through
+// the sender the server gives (web push, mocked here), forgetting subscriptions their push service
+// says are gone and retrying with its own backoff. (konnect's phone app and its devices went with
+// migration 0083.)
 import { expect, test } from '@jest/globals';
 import { MAX_PUSH_DEVICES, PUSH_BATCH, UNREAD_COUNT_CEILING, type SentMessage } from '@konjir/types';
 import { PUSH_MAX_AGE_S, wantsPush, type PushMessage, type PushTicket } from '@konjir/engine';
 import { createHash, randomBytes } from 'node:crypto';
-import { appSignIn, openKonnect, rejection, type TestKonnect } from '@konjir/engine/testing';
+import { openKonnect, rejection, webSignIn, type TestKonnect } from '@konjir/engine/testing';
 
-const token = (n: string | number) => `ExponentPushToken[${n}]`;
+/** A browser's subscription's endpoint at a push service konnect knows, and keys of the shape a browser gives. */
+const endpoint = (n: string | number) => `https://fcm.googleapis.com/fcm/send/${n}`;
+const KEYS = { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) };
+/** Subscribes the browser of sign-in `session` to push, at endpoint `n`. */
+const subscribe = (k: TestKonnect, session: string, n: string | number) => k.registerWebPush(session, { endpoint: endpoint(n), keys: KEYS });
 
 /**
- * Ann owns `hub`; Bo and Cy write there; Bo has an agent. Each person is signed in through konnect's
- * app, whose sign-in alone registers devices and sets prefs, and the agent has a hand-issued session.
- * `phone` signs a person in again, as another phone of theirs. Push is on, with a sender that records
+ * Ann owns `hub`; Bo and Cy write there; Bo has an agent. Each person is signed in to konnect in a
+ * browser, whose sign-in alone subscribes to push and sets prefs, and the agent has a hand-issued session.
+ * `browser` signs a person in again, as another browser of theirs. Push is on, with a sender that records
  * what it is given and answers each with `answer` (ok by default).
  */
 async function hub(opts: { answer?: (m: PushMessage) => PushTicket } = {}) {
@@ -24,12 +30,12 @@ async function hub(opts: { answer?: (m: PushMessage) => PushTicket } = {}) {
   await k.addActor('bo-claude', { owner: 'bo' });
   await k.createTeam('hub', { owner: 'ann' });
   for (const id of ['bo', 'cy', 'bo-claude']) await k.grant('hub', id, 'write');
-  const signIns = { ann: await appSignIn(k, 'ann', 'hub'), bo: await appSignIn(k, 'bo', 'hub'), cy: await appSignIn(k, 'cy', 'hub') };
+  const signIns = { ann: await webSignIn(k, 'ann', 'hub'), bo: await webSignIn(k, 'bo', 'hub'), cy: await webSignIn(k, 'cy', 'hub') };
   const s = {
     ann: signIns.ann.access, bo: signIns.bo.access, cy: signIns.cy.access,
     agent: await k.openSession('bo-claude', { team: 'hub' }),
   };
-  const phone = async (actor: string, team = 'hub') => (await appSignIn(k, actor, team)).access;
+  const browser = async (actor: string, team = 'hub') => (await webSignIn(k, actor, team)).access;
   const batches: PushMessage[][] = [];
   k.push.send = async (messages) => { batches.push(messages); return messages.map(opts.answer ?? (() => ({ ok: true }))); };
   const sent: SentMessage[] = [];
@@ -46,76 +52,83 @@ async function hub(opts: { answer?: (m: PushMessage) => PushTicket } = {}) {
     await k.db.query(`insert into outbox(id, kind, team_id, payload) values ($1, 'push', 'hub', $2)`, [`~push-${id}-${batches.length}-${Date.now()}`, JSON.stringify({ message: id, kind })]);
     return pushed();
   };
-  return { konnect: k, ...s, signIns, phone, batches, sent, pushed, rerun };
+  return { konnect: k, ...s, signIns, browser, batches, sent, pushed, rerun };
 }
 
 const jobs = async (k: TestKonnect) => (await k.db.query<{ kind: string; payload: unknown; attempts: number }>(`select kind, payload, attempts from outbox order by id`)).rows;
 
-test('the decision: a direct message under either level but none; a channel message with all, or with mentions_and_dms only when it mentions them; never muted, never while listening', () => {
+test('the decision: a direct message under either level but none; a channel message with all, or with mentions_and_dms only when it mentions them; never muted', () => {
   const cases: [Parameters<typeof wantsPush>[0], boolean][] = [];
   for (const level of ['all', 'mentions_and_dms', 'none'] as const) {
     for (const kind of ['dm', 'channel'] as const) {
       for (const mentioned of [false, true]) {
         for (const muted of [false, true]) {
-          for (const listening of [false, true]) {
-            const want = !listening && level !== 'none' && (kind === 'dm' || (!muted && (level === 'all' || mentioned)));
-            cases.push([{ kind, level, mentioned, muted, listening }, want]);
-          }
+          const want = level !== 'none' && (kind === 'dm' || (!muted && (level === 'all' || mentioned)));
+          cases.push([{ kind, level, mentioned, muted }, want]);
         }
       }
     }
   }
-  expect(cases.length).toBe(48);
+  expect(cases.length).toBe(24);
   for (const [input, want] of cases) expect([input, wantsPush(input)]).toStrictEqual([input, want]);
 });
 
-test('a person registers their app\'s token, idempotently; it moves to whoever registers it next in the team; they unregister it; an agent is refused every push verb', async () => {
+test('a person\'s browser subscribes, idempotently; a subscription moves to whoever registers it next; they unsubscribe it; an agent is refused every push verb; an endpoint or keys that aren\'t a browser\'s are refused', async () => {
   const { konnect, ann, bo, agent } = await hub();
-  const first = await konnect.registerPushDevice(bo, token('phone'), 'ios');
-  expect(first).toStrictEqual({ device: { token: token('phone'), platform: 'ios', created_at: expect.any(String), last_seen_at: expect.any(String) } });
-  const again = await konnect.registerPushDevice(bo, token('phone'), 'ios');
-  expect(again.device.created_at).toBe(first.device.created_at);
-  expect(again.device.last_seen_at >= first.device.last_seen_at).toBe(true);
-  expect((await konnect.db.query(`select actor_id from push_device`)).rows).toStrictEqual([{ actor_id: 'bo' }]);
-  // The same phone, signed in as Ann: the token is hers now, and Bo's unregister finds nothing.
-  const moved = await konnect.registerPushDevice(ann, token('phone'), 'android');
-  expect(moved.device).toMatchObject({ platform: 'android' });
-  expect((await konnect.db.query(`select actor_id, platform from push_device`)).rows).toStrictEqual([{ actor_id: 'ann', platform: 'android' }]);
-  expect(await konnect.unregisterPushDevice(bo, token('phone'))).toStrictEqual({ unregistered: false });
-  expect(await konnect.unregisterPushDevice(ann, token('phone'))).toStrictEqual({ unregistered: true });
-  expect(await konnect.unregisterPushDevice(ann, token('phone'))).toStrictEqual({ unregistered: false });
-  // Unregistering leaves no row, so the audit log says so, by platform, never by token.
-  expect((await konnect.auditLog({ team: 'hub' })).filter((e) => e.action === 'push_device.unregistered').map((e) => [e.subject, e.by, e.detail]))
-    .toStrictEqual([['ann', 'ann', { platform: 'android' }]]);
+  const first = await subscribe(konnect, bo, 'browser');
+  expect(first).toStrictEqual({ subscription: { endpoint: endpoint('browser'), created_at: expect.any(String), last_seen_at: expect.any(String) } });
+  const again = await subscribe(konnect, bo, 'browser');
+  expect(again.subscription.created_at).toBe(first.subscription.created_at);
+  expect(again.subscription.last_seen_at >= first.subscription.last_seen_at).toBe(true);
+  expect((await konnect.db.query(`select actor_id, p256dh, auth from web_push_subscription`)).rows).toStrictEqual([{ actor_id: 'bo', ...KEYS }]);
+  // The same browser, signed in as Ann: the subscription is hers now, with the keys it gave this time, and Bo's unsubscribe finds nothing.
+  const hers = { p256dh: 'q'.repeat(87), auth: 'b'.repeat(22) };
+  const moved = await konnect.registerWebPush(ann, { endpoint: endpoint('browser'), keys: hers });
+  expect(moved.subscription.created_at > first.subscription.created_at).toBe(true);
+  expect((await konnect.db.query(`select actor_id, p256dh, auth from web_push_subscription`)).rows).toStrictEqual([{ actor_id: 'ann', ...hers }]);
+  expect(await konnect.unregisterWebPush(bo, endpoint('browser'))).toStrictEqual({ unregistered: false });
+  expect(await konnect.unregisterWebPush(ann, endpoint('browser'))).toStrictEqual({ unregistered: true });
+  expect(await konnect.unregisterWebPush(ann, endpoint('browser'))).toStrictEqual({ unregistered: false });
+  // Unsubscribing leaves no row, so the audit log says so, by push service, never by endpoint.
+  expect((await konnect.auditLog({ team: 'hub' })).filter((e) => e.action === 'web_push.unregistered').map((e) => [e.subject, e.by, e.detail]))
+    .toStrictEqual([['ann', 'ann', { service: 'fcm.googleapis.com' }]]);
 
   // Agents: refused, and nothing written.
   const refusal = /AccessError: bo-claude is an agent: only a person/;
-  expect(await rejection(konnect.registerPushDevice(agent, token('bot'), 'ios'))).toMatch(refusal);
-  expect(await rejection(konnect.unregisterPushDevice(agent, token('bot')))).toMatch(refusal);
+  expect(await rejection(subscribe(konnect, agent, 'bot'))).toMatch(refusal);
+  expect(await rejection(konnect.unregisterWebPush(agent, endpoint('bot')))).toMatch(refusal);
   expect(await rejection(konnect.setNotificationPrefs(agent, { level: 'all' }))).toMatch(refusal);
   expect(await rejection(konnect.notificationPrefs(agent))).toMatch(refusal);
-  // A token or platform that isn't one.
-  expect(await rejection(konnect.registerPushDevice(bo, 'apns:abc', 'ios'))).toMatch(/LimitError: token is an Expo push token/);
-  expect(await rejection(konnect.registerPushDevice(bo, token('x'), 'web'))).toMatch(/LimitError: platform is one of ios, android/);
-  expect((await konnect.db.query(`select 1 from push_device`)).rows).toStrictEqual([]);
+  // An endpoint that is no known push service's (konnect posts to none a caller chose), and keys that aren't a browser's.
+  for (const bad of ['https://push.example/send/x', 'http://fcm.googleapis.com/fcm/send/x', 'https://fcm.googleapis.com:8443/fcm/send/x', 'https://fcm.googleapis.com.evil.example/x',
+    'https://u:p@fcm.googleapis.com/fcm/send/x', 'https://fcm.googleapis.com/fcm/send/x#y', 'http://127.0.0.1:9/push/x', 'ExponentPushToken[x]', `https://fcm.googleapis.com/${'x'.repeat(2000)}`]) {
+    expect([bad, await rejection(konnect.registerWebPush(bo, { endpoint: bad, keys: KEYS }))]).toStrictEqual([bad, expect.stringMatching(/LimitError: endpoint is the subscription's endpoint at a browser's push service/)]);
+  }
+  expect(await rejection(konnect.registerWebPush(bo, { endpoint: endpoint('x'), keys: { ...KEYS, p256dh: 'p'.repeat(86) } }))).toMatch(/LimitError: keys\.p256dh is the subscription's P-256 public key/);
+  expect(await rejection(konnect.registerWebPush(bo, { endpoint: endpoint('x'), keys: { ...KEYS, auth: 'a'.repeat(23) } }))).toMatch(/LimitError: keys\.auth is the subscription's 16-byte secret/);
+  expect((await konnect.db.query(`select 1 from web_push_subscription`)).rows).toStrictEqual([]);
+  // The other push services' endpoints are taken.
+  for (const ok of ['https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/x', 'https://wns2-by3p.notify.windows.com/w/?token=x']) {
+    expect((await konnect.registerWebPush(bo, { endpoint: ok, keys: KEYS })).subscription.endpoint).toBe(ok);
+  }
 });
 
-test('a device is the person\'s: registered from any team, it is one device, and unregistering it from any team stops it everywhere', async () => {
+test('a subscription is the person\'s: registered again from another team\'s sign-in, it is one subscription, and unsubscribing it from any team stops it everywhere', async () => {
   const { konnect, bo } = await hub();
-  await konnect.registerPushDevice(bo, token('phone'), 'ios');
+  await subscribe(konnect, bo, 'browser');
   await konnect.createTeam('side', { owner: 'bo' });
-  const boSide = (await appSignIn(konnect, 'bo', 'side')).access;
-  const again = await konnect.registerPushDevice(boSide, token('phone'), 'android');
-  expect(again.device).toMatchObject({ token: token('phone'), platform: 'android' });
-  expect((await konnect.db.query(`select token, actor_id, platform from push_device`)).rows)
-    .toStrictEqual([{ token: token('phone'), actor_id: 'bo', platform: 'android' }]);
-  expect(await konnect.unregisterPushDevice(boSide, token('phone'))).toStrictEqual({ unregistered: true });
-  expect((await konnect.db.query(`select 1 from push_device`)).rows).toStrictEqual([]);
+  const boSide = (await webSignIn(konnect, 'bo', 'side')).access;
+  const again = await subscribe(konnect, boSide, 'browser');
+  expect(again.subscription).toMatchObject({ endpoint: endpoint('browser') });
+  expect((await konnect.db.query(`select endpoint, actor_id from web_push_subscription`)).rows)
+    .toStrictEqual([{ endpoint: endpoint('browser'), actor_id: 'bo' }]);
+  expect(await konnect.unregisterWebPush(boSide, endpoint('browser'))).toStrictEqual({ unregistered: true });
+  expect((await konnect.db.query(`select 1 from web_push_subscription`)).rows).toStrictEqual([]);
 });
 
-test('pushes cover every team the person is in: a device registered from one team is pushed another team\'s messages, under that team\'s prefs, and only that team\'s listen stream holds them back', async () => {
+test('pushes cover every team the person is in: a browser subscribed from one team is pushed another team\'s messages, under that team\'s prefs, and a listen stream open in either holds none back', async () => {
   const { konnect, ann, bo, cy, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   // side is Cy's team; Bo is a member, with no session there. Bo's prefs: none in hub, all in side.
   await konnect.createTeam('side', { owner: 'cy' });
   await konnect.grant('side', 'bo', 'write');
@@ -130,55 +143,55 @@ test('pushes cover every team the person is in: a device registered from one tea
   expect((await pushed()).messages).toStrictEqual([]);
   const d = await konnect.sendMessage(cySide, 'bo', 'a direct message in side');
   const [dm] = (await pushed()).messages;
-  expect(dm).toMatchObject({ to: token('b'), title: 'cy', data: { team: 'side', kind: 'dm', with: 'cy', message_id: d.id } });
+  expect(dm).toMatchObject({ to: endpoint('b'), title: 'cy', data: { team: 'side', kind: 'dm', with: 'cy', message_id: d.id } });
   expect(m.id).toBeTruthy();
 
-  // Bo's stream open in hub holds back hub's pushes, not side's.
+  // Bo's stream open in hub holds back neither hub's pushes nor side's: his browser's service worker decides what to show.
   await konnect.setNotificationPrefs(bo, { level: 'all' });
   const boHub = (await konnect.sessionInfo(bo)).session;
   await konnect.sendMessage(ann, 'bo', 'hub, while bo listens in hub');
-  expect((await pushed([boHub])).messages).toStrictEqual([]);
+  expect((await pushed([boHub])).messages).toMatchObject([{ data: { team: 'hub' } }]);
   await konnect.sendMessage(cySide, 'bo', 'side, while bo listens in hub');
   expect((await pushed([boHub])).messages).toMatchObject([{ data: { team: 'side' } }]);
 
-  // A team Bo leaves pushes him nothing more; his device still hears hub.
+  // A team Bo leaves pushes him nothing more; his browser still hears hub.
   await konnect.revoke('side', 'bo');
   await rejection(konnect.sendMessage(cySide, 'bo', 'no longer a member'));
   await konnect.sendMessage(ann, 'bo', 'hub still');
   expect((await pushed()).messages).toMatchObject([{ data: { team: 'hub' } }]);
 });
 
-test('konnect open in the team (Lee, 2026-12-12): a person listening there is pushed in their browsers alone, never on their phones; one with no browser subscribed, nothing', async () => {
+test('konnect open in the team: a person listening there is pushed as anyone is, since their browser\'s service worker decides whether to show it; one with no browser subscribed, nothing', async () => {
   const { konnect, ann, bo, pushed, agent } = await hub();
   konnect.push.localEndpoints = true;
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
   const keys = { p256dh: Buffer.concat([Buffer.from([4]), randomBytes(64)]).toString('base64url'), auth: randomBytes(16).toString('base64url') };
   const boHub = (await konnect.sessionInfo(bo)).session;
-  const to = (r: { messages: PushMessage[] }) => r.messages.map((m) => [m.to, m.data.kind, !!m.web]);
+  const to = (r: { messages: PushMessage[] }) => r.messages.map((m) => [m.to, m.data.kind, m.web]);
 
-  // No browser of Bo's subscribed: listening in hub holds back his phone's push, as ever.
-  await konnect.sendMessage(ann, 'bo', 'while bo listens, phone only');
+  // No browser of Bo's subscribed: nothing, listening or not, and no job waits.
+  await konnect.sendMessage(ann, 'bo', 'while bo listens, nothing subscribed');
+  expect(await jobs(konnect)).toStrictEqual([]);
   expect(to(await pushed([boHub]))).toStrictEqual([]);
 
-  // A browser of his subscribed: listening, it alone is pushed (its worker decides whether to show it); not listening, both.
+  // A browser of his subscribed (at this machine's mock push service, which a server takes only where it is set to): listening or not, it is pushed, with its keys.
   await konnect.registerWebPush(bo, { endpoint: 'http://127.0.0.1:9/push/bo', keys });
   await konnect.sendMessage(ann, 'bo', 'while bo listens, with a browser');
-  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'dm', true]]);
+  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'dm', keys]]);
   await konnect.sendMessage(ann, 'bo', 'while bo looks away');
-  expect(to(await pushed())).toStrictEqual([[token('b'), 'dm', false], ['http://127.0.0.1:9/push/bo', 'dm', true]]);
+  expect(to(await pushed())).toStrictEqual([['http://127.0.0.1:9/push/bo', 'dm', keys]]);
 
   // An agent's push to its owner goes the same way: a message to Bo's agent, and its line that it is stuck.
   await konnect.setNotificationPrefs(bo, { level: 'mentions_and_dms', agents: { 'bo-claude': 'all' } });
   await konnect.sendMessage(ann, 'bo-claude', 'to the agent, while bo listens');
-  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'agent', true]]);
+  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'agent', keys]]);
   konnect.push.listening = () => [boHub];
   expect(await konnect.agentSaidStuck(agent, 'blocked', 'x')).toStrictEqual({ queued: true });
-  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'agent', true]]);
+  expect(to(await pushed([boHub]))).toStrictEqual([['http://127.0.0.1:9/push/bo', 'agent', keys]]);
 });
 
 test('across teams, the decision is the message\'s team\'s alone: each level in the other team, against each level, mention and listening in this one', async () => {
   const { konnect, ann, bo, cy, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.createTeam('side', { owner: 'cy' });
   await konnect.grant('side', 'bo', 'write');
   await konnect.endSession(cy);
@@ -198,7 +211,7 @@ test('across teams, the decision is the message\'s team\'s alone: each level in 
             else await konnect.sendChannelMessage(cySide, 'general', 'side', { mentions: mentioned ? ['bo'] : [] });
             const got = (await pushed(listeningInHub ? [boHub] : [])).messages.length > 0;
             // Only side's level counts, and listening in hub holds back nothing of side's.
-            const want = wantsPush({ kind, level: inSide, muted: false, mentioned: kind === 'channel' && mentioned, listening: false });
+            const want = wantsPush({ kind, level: inSide, muted: false, mentioned: kind === 'channel' && mentioned });
             expect([inHub, inSide, kind, mentioned, listeningInHub, got]).toStrictEqual([inHub, inSide, kind, mentioned, listeningInHub, want]);
             cases++;
           }
@@ -207,30 +220,30 @@ test('across teams, the decision is the message\'s team\'s alone: each level in 
     }
   }
   expect(cases).toBe(72);
-  // And hub's own messages go by hub's level, held back while Bo listens there.
+  // And hub's own messages go by hub's level, whether or not Bo listens there.
   await konnect.setNotificationPrefs(bo, { level: 'all' });
   await konnect.sendMessage(ann, 'bo', 'hub');
-  expect((await pushed([boHub])).messages).toStrictEqual([]);
+  expect((await pushed([boHub])).messages.length).toBe(1);
   await konnect.sendMessage(ann, 'bo', 'hub');
   expect((await pushed()).messages.length).toBe(1);
 });
 
-test(`a person keeps at most ${MAX_PUSH_DEVICES} devices, across their teams: one more forgets the least recently seen`, async () => {
-  const { konnect, phone } = await hub();
-  // One device for each sign-in, so a phone each.
-  const phones: string[] = [];
+test(`a person keeps at most ${MAX_PUSH_DEVICES} subscriptions, across their teams: one more forgets the least recently seen`, async () => {
+  const { konnect, browser } = await hub();
+  // One subscription for each sign-in, so a browser each.
+  const browsers: string[] = [];
   for (let i = 0; i < MAX_PUSH_DEVICES; i++) {
-    phones.push(await phone('bo'));
-    await konnect.registerPushDevice(phones[i], token(i), 'ios');
+    browsers.push(await browser('bo'));
+    await subscribe(konnect, browsers[i], i);
   }
-  // Device 0 seen again: device 1 is now the stalest.
-  await konnect.registerPushDevice(phones[0], token(0), 'ios');
-  await konnect.registerPushDevice(await phone('bo'), token('new'), 'android');
-  const kept = (await konnect.db.query<{ token: string }>(`select token from push_device where actor_id = 'bo'`)).rows.map((r) => r.token);
+  // Subscription 0 seen again: 1 is now the stalest.
+  await subscribe(konnect, browsers[0], 0);
+  await subscribe(konnect, await browser('bo'), 'new');
+  const kept = (await konnect.db.query<{ endpoint: string }>(`select endpoint from web_push_subscription where actor_id = 'bo'`)).rows.map((r) => r.endpoint);
   expect(kept.length).toBe(MAX_PUSH_DEVICES);
-  expect(kept).toContain(token(0));
-  expect(kept).toContain(token('new'));
-  expect(kept).not.toContain(token(1));
+  expect(kept).toContain(endpoint(0));
+  expect(kept).toContain(endpoint('new'));
+  expect(kept).not.toContain(endpoint(1));
 });
 
 test('notification prefs: mentions_and_dms and nothing muted by default; a level and muted channels by name, which stay when left out; unknown channels and levels refused', async () => {
@@ -248,10 +261,10 @@ test('notification prefs: mentions_and_dms and nothing muted by default; a level
   expect(await konnect.notificationPrefs(bo)).toStrictEqual({ team: 'hub', level: 'mentions_and_dms', muted_channels: [], hide_preview: false, agents: { 'bo-claude': 'stuck' } });
 });
 
-test('a direct message to a person with a device queues one push job, which sends the sender, the start of the message, what to open and their unread', async () => {
-  const { konnect, ann, bo, cy, phone, batches, sent } = await hub();
-  await konnect.registerPushDevice(bo, token('b1'), 'ios');
-  await konnect.registerPushDevice(await phone('bo'), token('b2'), 'android');
+test('a direct message to a person with a subscribed browser queues one push job, which sends the sender, the start of the message, what to open and their unread', async () => {
+  const { konnect, ann, bo, cy, browser, batches, sent } = await hub();
+  await subscribe(konnect, bo, 'b1');
+  await subscribe(konnect, await browser('bo'), 'b2');
   await konnect.sendChannelMessage(cy, 'general', 'one unread in general');
   const long = 'x'.repeat(150);
   const m = await konnect.sendMessage(ann, 'bo', long);
@@ -266,38 +279,38 @@ test('a direct message to a person with a device queues one push job, which send
   await konnect.drainOutbox();
   // Decided as it runs: the start of the message, read from the message itself, and the unread now.
   const dm = batches.flat().filter((x) => x.data.message_id === m.id);
-  expect(dm.map((x) => [x.to, x.title, x.body, x.badge])).toStrictEqual([[token('b1'), 'ann', 'x'.repeat(100), 2], [token('b2'), 'ann', 'x'.repeat(100), 2]]);
+  expect(dm.map((x) => [x.to, x.title, x.body, x.badge])).toStrictEqual([[endpoint('b1'), 'ann', 'x'.repeat(100), 2], [endpoint('b2'), 'ann', 'x'.repeat(100), 2]]);
   expect(dm[0].data).toStrictEqual({ team: 'hub', kind: 'dm', with: 'ann', message_id: m.id });
   expect(await jobs(konnect)).toStrictEqual([]);
 });
 
-test('the job sends one push per device, and a channel message\'s title names the channel', async () => {
-  const { konnect, ann, bo, phone, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b1'), 'ios');
-  await konnect.registerPushDevice(await phone('bo'), token('b2'), 'android');
+test('the job sends one push per subscription, with its keys, and a channel message\'s title names the channel', async () => {
+  const { konnect, ann, bo, browser, pushed } = await hub();
+  await subscribe(konnect, bo, 'b1');
+  await subscribe(konnect, await browser('bo'), 'b2');
   const m = await konnect.sendChannelMessage(ann, 'general', 'deploy is green, @bo', { mentions: ['bo'] });
   const r = await pushed();
-  expect(r.messages).toStrictEqual([token('b1'), token('b2')].map((to) => ({
-    to, title: 'ann in #general', body: 'deploy is green, @bo', data: { team: 'hub', kind: 'channel', channel: 'general', message_id: m.id }, badge: 1, sound: 'default',
+  expect(r.messages).toStrictEqual([endpoint('b1'), endpoint('b2')].map((to) => ({
+    to, web: KEYS, title: 'ann in #general', body: 'deploy is green, @bo', data: { team: 'hub', kind: 'channel', channel: 'general', message_id: m.id }, badge: 1,
   })));
 });
 
-test('who is pushed a channel message: each prefs level, a muted channel, a mention or not; never its sender, never an agent, never someone listening', async () => {
+test('who is pushed a channel message: each prefs level, a muted channel, a mention or not; never its sender, never an agent; someone listening as anyone', async () => {
   const { konnect, ann, bo, cy, agent, pushed } = await hub();
-  for (const [s, t] of [[ann, 'a'], [bo, 'b'], [cy, 'c']] as const) await konnect.registerPushDevice(s, token(t), 'ios');
+  for (const [s, t] of [[ann, 'a'], [bo, 'b'], [cy, 'c']] as const) await subscribe(konnect, s, t);
   const to = async () => [...new Set((await pushed()).messages.map((m) => m.to))].sort();
 
-  // Default mentions_and_dms: only the mentioned; the sender never, though she has a device and follows general.
+  // Default mentions_and_dms: only the mentioned; the sender never, though her browser is subscribed and she follows general.
   await konnect.sendChannelMessage(ann, 'general', 'hello all');
   expect(await to()).toStrictEqual([]);
   await konnect.sendChannelMessage(ann, 'general', 'hello bo', { mentions: ['bo', 'bo/claude'] });
-  expect(await to()).toStrictEqual([token('b')]);
+  expect(await to()).toStrictEqual([endpoint('b')]);
 
   // all: every follower; none: nothing, not even a mention or a direct message.
   await konnect.setNotificationPrefs(cy, { level: 'all' });
   await konnect.setNotificationPrefs(bo, { level: 'none' });
   await konnect.sendChannelMessage(ann, 'general', 'to everyone', { mentions: ['bo'] });
-  expect(await to()).toStrictEqual([token('c')]);
+  expect(await to()).toStrictEqual([endpoint('c')]);
   await konnect.sendMessage(ann, 'bo', 'direct');
   expect(await to()).toStrictEqual([]);
 
@@ -306,50 +319,50 @@ test('who is pushed a channel message: each prefs level, a muted channel, a ment
   await konnect.sendChannelMessage(ann, 'general', 'muted', { mentions: ['cy'] });
   expect(await to()).toStrictEqual([]);
   await konnect.sendMessage(ann, 'cy', 'still direct');
-  expect(await to()).toStrictEqual([token('c')]);
+  expect(await to()).toStrictEqual([endpoint('c')]);
 
   // A channel Cy doesn't follow: with all, only a mention reaches her (she isn't among its recipients otherwise).
   await konnect.makeChannel(ann, 'deploys');
   await konnect.sendChannelMessage(ann, 'deploys', 'unfollowed');
   expect(await to()).toStrictEqual([]);
   await konnect.sendChannelMessage(ann, 'deploys', 'unfollowed, mentioned', { mentions: ['cy'] });
-  expect(await to()).toStrictEqual([token('c')]);
+  expect(await to()).toStrictEqual([endpoint('c')]);
 
-  // An agent is never pushed: it has no device, and can register none; a direct message to one queues nothing.
+  // An agent is never pushed: it has no subscription, and can register none; a direct message to one queues nothing.
   await konnect.sendMessage(ann, 'bo-claude', 'to the agent');
   expect(await to()).toStrictEqual([]);
   expect(await jobs(konnect)).toStrictEqual([]);
 
-  // Someone whose listen stream is open in the team is skipped; one listening in another team isn't.
+  // Someone whose listen stream is open in the team is pushed all the same: their browser's service worker decides whether to show it.
   const cyKey = (await konnect.sessionInfo(cy)).session;
   await konnect.sendMessage(ann, 'cy', 'you are here');
-  expect((await pushed([cyKey])).messages).toStrictEqual([]);
+  expect((await pushed([cyKey])).messages.map((m) => m.to)).toStrictEqual([endpoint('c')]);
   await konnect.sendMessage(agent, 'cy', 'from an agent, while not listening');
-  expect(await to()).toStrictEqual([token('c')]);
+  expect(await to()).toStrictEqual([endpoint('c')]);
 });
 
 test('previews off: a push carries no words of its message', async () => {
   const { konnect, ann, bo, pushed } = await hub();
   konnect.push.preview = false;
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.sendMessage(ann, 'bo', 'secret plans');
   const [m] = (await pushed()).messages;
-  expect(m).toStrictEqual({ to: token('b'), title: 'ann', data: expect.objectContaining({ kind: 'dm', with: 'ann' }), badge: 1, sound: 'default' });
+  expect(m).toStrictEqual({ to: endpoint('b'), web: KEYS, title: 'ann', data: expect.objectContaining({ kind: 'dm', with: 'ann' }), badge: 1 });
   expect(JSON.stringify(m)).not.toContain('secret');
 });
 
 test('hide_preview, a person\'s own choice in a team, keeps the words out of their pushes alone; it stays when left out', async () => {
   const { konnect, ann, bo, cy, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
-  await konnect.registerPushDevice(cy, token('c'), 'ios');
+  await subscribe(konnect, bo, 'b');
+  await subscribe(konnect, cy, 'c');
   expect(await konnect.setNotificationPrefs(bo, { level: 'all', hide_preview: true, agents: { 'bo-claude': 'stuck' } })).toStrictEqual({ team: 'hub', level: 'all', muted_channels: [], hide_preview: true, agents: { 'bo-claude': 'stuck' } });
   expect(await konnect.setNotificationPrefs(bo, { level: 'all' })).toMatchObject({ hide_preview: true });
   expect(await konnect.notificationPrefs(bo)).toMatchObject({ hide_preview: true });
   await konnect.sendChannelMessage(ann, 'general', 'the plan, @bo @cy', { mentions: ['bo', 'cy'] });
   const byTo = Object.fromEntries((await pushed()).messages.map((m) => [m.to, m]));
-  expect(byTo[token('b')]).not.toHaveProperty('body');
-  expect(byTo[token('b')]).toMatchObject({ title: 'ann in #general', data: { kind: 'channel', channel: 'general' } });
-  expect(byTo[token('c')]).toMatchObject({ body: 'the plan, @bo @cy' });
+  expect(byTo[endpoint('b')]).not.toHaveProperty('body');
+  expect(byTo[endpoint('b')]).toMatchObject({ title: 'ann in #general', data: { kind: 'channel', channel: 'general' } });
+  expect(byTo[endpoint('c')]).toMatchObject({ body: 'the plan, @bo @cy' });
   expect(await konnect.setNotificationPrefs(bo, { level: 'all', hide_preview: false })).toMatchObject({ hide_preview: false });
   await konnect.sendMessage(ann, 'bo', 'words again');
   expect((await pushed()).messages[0]).toMatchObject({ body: 'words again' });
@@ -358,7 +371,7 @@ test('hide_preview, a person\'s own choice in a team, keeps the words out of the
 
 test('push off: nothing is decided or queued, and a job queued before it went off is dropped', async () => {
   const { konnect, ann, bo, sent } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.sendMessage(ann, 'bo', 'queued while on');
   expect((await jobs(konnect)).length).toBe(1);
   konnect.push.send = null;
@@ -370,13 +383,13 @@ test('push off: nothing is decided or queued, and a job queued before it went of
   expect(sent.length).toBe(2);
 });
 
-test('a device registered from the app\'s sign-in gets nothing once that sign-in is revoked, lapses, or has no open session', async () => {
+test('a browser subscribed from a sign-in gets nothing once that sign-in is revoked, lapses, or has no open session', async () => {
   const { konnect, ann, bo, signIns, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.sendMessage(ann, 'bo', 'while signed in');
   expect((await pushed()).messages.length).toBe(1);
   // The grant's session ended, the grant itself still live: nothing.
-  const grant = (await konnect.db.query<{ grant_id: string }>(`select grant_id from push_device`)).rows[0].grant_id;
+  const grant = (await konnect.db.query<{ grant_id: string }>(`select grant_id from web_push_subscription`)).rows[0].grant_id;
   await konnect.db.query(`update session set ended_at = now(), ended_by = 'bo' where grant_id = $1 and ended_at is null`, [grant]);
   await konnect.sendMessage(ann, 'bo', 'with no session');
   expect((await pushed()).messages).toStrictEqual([]);
@@ -392,14 +405,14 @@ test('a device registered from the app\'s sign-in gets nothing once that sign-in
   expect(await konnect.revokeToken(signIns.bo.refresh)).toBe(true);
   await konnect.sendMessage(ann, 'bo', 'after signing out');
   expect((await pushed()).messages).toStrictEqual([]);
-  // A device with no sign-in at all, as one from before only the app could register, is never pushed to.
-  await konnect.db.query(`update push_device set grant_id = null`);
+  // A subscription with no sign-in at all is never pushed to.
+  await konnect.db.query(`update web_push_subscription set grant_id = null`);
   await konnect.sendMessage(ann, 'bo', 'no sign-in');
   expect((await pushed()).messages).toStrictEqual([]);
 });
 
-test('only konnect\'s app\'s sign-in registers a device, unregisters one or sets prefs: a hosted client\'s, the CLI\'s and a hand-issued session are refused; a second token from the same sign-in evicts the first', async () => {
-  const { konnect, ann, bo, phone, pushed } = await hub();
+test('only konnect\'s own sign-in subscribes a browser, unsubscribes one or sets prefs: a hosted client\'s, the CLI\'s and a hand-issued session are refused; a second subscription from the same sign-in evicts the first', async () => {
+  const { konnect, ann, bo, browser, pushed } = await hub();
   // A hosted MCP client signed in as Bo himself, and his CLI on loopback, and a hand-issued session.
   const signedIn = async (redirectUri: string, scope?: string) => {
     const client = (await konnect.registerClient({ name: 'Some client', redirectUris: [redirectUri] })).id;
@@ -416,29 +429,29 @@ test('only konnect\'s app\'s sign-in registers a device, unregisters one or sets
   await konnect.addActor('dee');
   await konnect.grant('hub', 'dee', 'write');
   const hand = await konnect.openSession('dee', { team: 'hub' });
-  for (const [who, s, why] of [['hosted', hosted, /registering a device for push is for konnect's own app only/], ['cli', cli, /is for konnect's own app only/], ['hand', hand, /this session is no sign-in through an app/]] as const) {
-    expect([who, await rejection(konnect.registerPushDevice(s, token(who), 'ios'))]).toStrictEqual([who, expect.stringMatching(why)]);
-    expect([who, await rejection(konnect.unregisterPushDevice(s, token(who)))]).toStrictEqual([who, expect.stringMatching(/is for konnect's own app|no sign-in through an app/)]);
+  for (const [who, s, why] of [['hosted', hosted, /subscribing to push is for konnect's own app only/], ['cli', cli, /subscribing to push is for konnect's own app only/], ['hand', hand, /this session is no sign-in through an app/]] as const) {
+    expect([who, await rejection(subscribe(konnect, s, who))]).toStrictEqual([who, expect.stringMatching(why)]);
+    expect([who, await rejection(konnect.unregisterWebPush(s, endpoint(who)))]).toStrictEqual([who, expect.stringMatching(/is for konnect's own app|no sign-in through an app/)]);
     expect([who, await rejection(konnect.setNotificationPrefs(s, { level: 'all' }))]).toStrictEqual([who, expect.stringMatching(/is for konnect's own app|no sign-in through an app/)]);
     expect([who, await rejection(konnect.notificationPrefs(s))]).toStrictEqual([who, expect.stringMatching(/is for konnect's own app|no sign-in through an app/)]);
   }
-  expect((await konnect.db.query(`select 1 from push_device`)).rows).toStrictEqual([]);
+  expect((await konnect.db.query(`select 1 from web_push_subscription`)).rows).toStrictEqual([]);
 
-  // One device per sign-in: an intruder's token named from Bo's grant is evicted when the app registers its own again at launch.
-  await konnect.registerPushDevice(bo, token('intruder'), 'ios');
-  await konnect.registerPushDevice(bo, token('real'), 'ios');
-  expect((await konnect.db.query<{ token: string }>(`select token from push_device order by token`)).rows.map((r) => r.token)).toStrictEqual([token('real')]);
-  // Another phone of his, its own sign-in, keeps its own.
-  await konnect.registerPushDevice(await phone('bo'), token('tablet'), 'android');
+  // One subscription per sign-in: an intruder's endpoint named from Bo's grant is evicted when konnect registers its own again as it opens.
+  await subscribe(konnect, bo, 'intruder');
+  await subscribe(konnect, bo, 'real');
+  expect((await konnect.db.query<{ endpoint: string }>(`select endpoint from web_push_subscription order by endpoint`)).rows.map((r) => r.endpoint)).toStrictEqual([endpoint('real')]);
+  // Another browser of his, its own sign-in, keeps its own.
+  await subscribe(konnect, await browser('bo'), 'tablet');
   await konnect.sendMessage(ann, 'bo', 'to both');
-  expect((await pushed()).messages.map((m) => m.to).sort()).toStrictEqual([token('real'), token('tablet')]);
+  expect((await pushed()).messages.map((m) => m.to).sort()).toStrictEqual([endpoint('real'), endpoint('tablet')]);
 });
 
 test('konnect in a browser reads and sets notification prefs (Lee, 2026-12-24): its own sign-in, the client konjir-web, on whatever host it is deployed; a level left out stays as it was', async () => {
   const { konnect } = await hub();
   // Bo's sign-in to konnect's own pages, as its callback leaves one: a grant of the server's built-in web client.
-  const web = await appSignIn(konnect, 'bo', 'hub');
-  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
+  const web = await webSignIn(konnect, 'bo', 'hub');
+  expect((await konnect.db.query(`select g.client_id from oauth_grant g join session s on s.grant_id = g.id where s.id = $1`, [web.session])).rows).toStrictEqual([{ client_id: 'konjir-web' }]);
   expect(await konnect.notificationPrefs(web.access)).toStrictEqual({ team: 'hub', level: 'mentions_and_dms', muted_channels: [], hide_preview: false, agents: { 'bo-claude': 'stuck' } });
   // What is left out stays as it was, the level too: nothing chosen yet, it is the default.
   expect(await konnect.setNotificationPrefs(web.access, { agents: { claude: 'all' } })).toStrictEqual({ team: 'hub', level: 'mentions_and_dms', muted_channels: [], hide_preview: false, agents: { 'bo-claude': 'all' } });
@@ -448,39 +461,37 @@ test('konnect in a browser reads and sets notification prefs (Lee, 2026-12-24): 
   expect(await konnect.setNotificationPrefs(web.access, { level: null })).toMatchObject({ level: 'all' });
   expect(await konnect.notificationPrefs(web.access)).toMatchObject({ level: 'all', muted_channels: ['general'], hide_preview: true });
   expect(await rejection(konnect.setNotificationPrefs(web.access, { level: 'loud' }))).toMatch(/LimitError: level is one of all, mentions_and_dms, none/);
-  // A phone's device is still the installed app's sign-in alone to register.
-  expect(await rejection(konnect.registerPushDevice(web.access, token('w'), 'ios'))).toMatch(/registering a device for push is for konnect's own app only/);
 });
 
-test('a device Expo says is no longer registered is forgotten; other refusals are logged and not retried', async () => {
-  const { konnect, ann, bo, cy, phone, pushed } = await hub({
-    answer: (m) => (m.to === token('gone') ? { ok: false, unregistered: true, error: 'DeviceNotRegistered' }
-      : m.to === token('big') ? { ok: false, unregistered: false, error: 'MessageTooBig' } : { ok: true }),
+test('a subscription its push service says is gone is forgotten; other refusals are logged and not retried', async () => {
+  const { konnect, ann, bo, cy, browser, pushed } = await hub({
+    answer: (m) => (m.to === endpoint('gone') ? { ok: false, unregistered: true, error: 'the push service answered 410' }
+      : m.to === endpoint('big') ? { ok: false, unregistered: false, error: 'the push service answered 413' } : { ok: true }),
   });
-  await konnect.registerPushDevice(bo, token('gone'), 'ios');
-  await konnect.registerPushDevice(await phone('bo'), token('ok'), 'ios');
-  await konnect.registerPushDevice(cy, token('big'), 'ios');
+  await subscribe(konnect, bo, 'gone');
+  await subscribe(konnect, await browser('bo'), 'ok');
+  await subscribe(konnect, cy, 'big');
   await konnect.setNotificationPrefs(cy, { level: 'all' });
   await konnect.sendChannelMessage(ann, 'general', 'hi', { mentions: ['bo'] });
-  expect((await pushed()).messages.map((m) => m.to).sort()).toStrictEqual([token('big'), token('gone'), token('ok')]);
-  expect((await konnect.db.query(`select token from push_device order by token`)).rows).toStrictEqual([{ token: token('big') }, { token: token('ok') }]);
+  expect((await pushed()).messages.map((m) => m.to).sort()).toStrictEqual([endpoint('big'), endpoint('gone'), endpoint('ok')]);
+  expect((await konnect.db.query(`select endpoint from web_push_subscription order by endpoint`)).rows).toStrictEqual([{ endpoint: endpoint('big') }, { endpoint: endpoint('ok') }]);
   expect(await jobs(konnect)).toStrictEqual([]);
 });
 
 test(`pushes go ${PUSH_BATCH} at a time; when the service fails, the job is retried through the outbox, and sends only what it hadn't`, async () => {
   const { konnect, ann, sent, batches } = await hub();
-  // Twelve people with ten devices each: 120 pushes, two batches.
+  // Twelve people with ten subscribed browsers each: 120 pushes, two batches.
   const people = Array.from({ length: 12 }, (_, i) => `p${i}`);
   for (const id of people) {
     await konnect.addActor(id);
     await konnect.grant('hub', id, 'read');
-    // One device for each sign-in: a phone each.
-    for (let d = 0; d < MAX_PUSH_DEVICES; d++) await konnect.registerPushDevice((await appSignIn(konnect, id, 'hub')).access, token(`${id}-${d}`), 'ios');
+    // One subscription for each sign-in: a browser each.
+    for (let d = 0; d < MAX_PUSH_DEVICES; d++) await subscribe(konnect, (await webSignIn(konnect, id, 'hub')).access, `${id}-${d}`);
   }
   let failNext = false;
   konnect.push.send = async (messages) => {
     batches.push(messages);
-    if (failNext) { failNext = false; throw new Error('Expo\'s push service answered 503'); }
+    if (failNext) { failNext = false; throw new Error('the push service answered 503'); }
     failNext = true;   // the second batch fails, once
     return messages.map(() => ({ ok: true as const }));
   };
@@ -504,7 +515,7 @@ test(`pushes go ${PUSH_BATCH} at a time; when the service fails, the job is retr
 
 test('the badge is the person\'s unread across every team they are in: direct messages, followed channels\' unread and others\' mentions, summed, at most the ceiling', async () => {
   const { konnect, ann, bo, cy, sent, rerun } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.makeChannel(cy, 'deploys');
   await konnect.sendChannelMessage(cy, 'deploys', 'not followed, no mention');
   await konnect.sendChannelMessage(cy, 'deploys', 'not followed, mentioned', { mentions: ['bo'] });
@@ -543,29 +554,29 @@ test('a refused send tells no listener', async () => {
   expect(sent).toStrictEqual([]);
 });
 
-test('erasing a team removes its prefs and push jobs, and its members keep their devices; an archived team takes no prefs, and its members\' devices go on', async () => {
+test('erasing a team removes its prefs and push jobs, and its members keep their subscriptions; an archived team takes no prefs, and its members\' subscriptions go on', async () => {
   const { konnect, ann, bo, sent } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
-  await konnect.registerPushDevice(ann, token('a'), 'ios');
+  await subscribe(konnect, bo, 'b');
+  await subscribe(konnect, ann, 'a');
   await konnect.setNotificationPrefs(bo, { level: 'all' });
   await konnect.sendMessage(ann, 'bo', 'before the erase');
   expect((await jobs(konnect)).length).toBe(1);
   expect(sent.length).toBe(1);
   await konnect.eraseOwnTeam(ann, 'hub');
   for (const t of ['notification_pref', 'outbox']) expect((await konnect.db.query(`select 1 from ${t}`)).rows).toStrictEqual([]);
-  expect((await konnect.db.query(`select actor_id from push_device order by actor_id`)).rows).toStrictEqual([{ actor_id: 'ann' }, { actor_id: 'bo' }]);
+  expect((await konnect.db.query(`select actor_id from web_push_subscription order by actor_id`)).rows).toStrictEqual([{ actor_id: 'ann' }, { actor_id: 'bo' }]);
 
   const { konnect: k2, bo: bo2 } = await hub();
-  await k2.registerPushDevice(bo2, token('b'), 'ios');
+  await subscribe(k2, bo2, 'b');
   await k2.setNotificationPrefs(bo2, { level: 'all' });
   await k2.archive({ team: 'hub' });
   expect(await rejection(k2.db.query(`update notification_pref set level = 'none'`))).toMatch(/archived/);
-  await k2.db.query(`update push_device set last_seen_at = now()`);
+  await k2.db.query(`update web_push_subscription set last_seen_at = now()`);
 });
 
 test('a slow push holds the push lane, never the worker: with another push due behind it, the worker\'s timer leaves push jobs to the lane and does not spin', async () => {
   const { konnect, ann, bo, batches } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   let release!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
   konnect.push.send = async (messages) => { batches.push(messages); await gate; return messages.map(() => ({ ok: true as const })); };
@@ -590,7 +601,7 @@ test('a slow push holds the push lane, never the worker: with another push due b
 
 test('a push job decides as it runs: a direct message\'s recipient removed from the team since is pushed nothing, as a channel\'s member is not', async () => {
   const { konnect, ann, bo, cy, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.setNotificationPrefs(bo, { level: 'all' });
   await konnect.sendMessage(ann, 'bo', 'before he left');
   await konnect.sendChannelMessage(cy, 'general', 'to everyone, before he left');
@@ -602,7 +613,7 @@ test('a push job decides as it runs: a direct message\'s recipient removed from 
 
 test(`a push job older than ${PUSH_MAX_AGE_S / 60} minutes is dropped as stale: an archived team unarchived later pushes none of its old messages`, async () => {
   const { konnect, ann, bo, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.sendMessage(ann, 'bo', 'sent before the archive');
   await konnect.archive({ team: 'hub' });
   // Its job waits while the team is archived.
@@ -616,7 +627,7 @@ test(`a push job older than ${PUSH_MAX_AGE_S / 60} minutes is dropped as stale: 
 
 test('a push job just short of the age limit still goes', async () => {
   const { konnect, ann, bo, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   await konnect.sendMessage(ann, 'bo', 'late, not stale');
   await konnect.db.query(`update outbox set created_at = clock_timestamp() - make_interval(secs => $1)`, [PUSH_MAX_AGE_S - 60]);
   expect((await pushed()).messages.map((m) => m.body)).toStrictEqual(['late, not stale']);
@@ -624,7 +635,7 @@ test('a push job just short of the age limit still goes', async () => {
 
 test('per-agent prefs: stuck by default, set by label for one\'s own agents only, the rest kept; never, stuck and all decide what the owner is pushed of an agent', async () => {
   const { konnect, ann, bo, cy, agent, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   expect((await konnect.notificationPrefs(bo)).agents).toStrictEqual({ 'bo-claude': 'stuck' });
   expect((await konnect.notificationPrefs(ann)).agents).toStrictEqual({});
   expect(await rejection(konnect.setNotificationPrefs(bo, { level: 'mentions_and_dms', agents: { claude: 'loud' } }))).toMatch(/LimitError: each agent's choice is one of never, stuck, all/);
@@ -683,7 +694,7 @@ test('per-agent prefs: stuck by default, set by label for one\'s own agents only
 
 test('an agent\'s pushes to its owner: a listening agent runs, a muted channel pushes nothing, and a stuck push whose send failed is sent on the retry', async () => {
   const { konnect, ann, bo, cy, batches, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   const agentPushes = async (listening: string[] = []) => (await pushed(listening)).messages.filter((m) => m.data.kind === 'agent');
   const agentSession = (await konnect.db.query<{ id: string }>(`select id from session where actor_id = 'bo-claude' and ended_at is null`)).rows[0].id;
   // A listen stream of the agent's session is open: it runs, though it said nothing.
@@ -696,12 +707,12 @@ test('an agent\'s pushes to its owner: a listening agent runs, a muted channel p
   expect(await agentPushes()).toStrictEqual([]);
   await konnect.sendChannelMessage(cy, 'general', '@bo/claude', { mentions: ['bo/claude'] });
   expect((await agentPushes()).map((m) => m.data.kind === 'agent' && m.data.reason)).toStrictEqual(['mention']);
-  // Stuck, and Expo fails the send: the job keeps its claimed slot, and the retry sends it.
+  // Stuck, and the push service fails the send: the job keeps its claimed slot, and the retry sends it.
   await konnect.setNotificationPrefs(bo, { level: 'all', agents: { claude: 'stuck' } });
   let fail = true;
   konnect.push.send = async (messages) => {
     batches.push(messages);
-    if (fail) { fail = false; throw new Error('Expo\'s push service answered 503'); }
+    if (fail) { fail = false; throw new Error('the push service answered 503'); }
     return messages.map(() => ({ ok: true as const }));
   };
   const m = await konnect.sendMessage(ann, 'bo-claude', 'are you there?');
@@ -718,19 +729,19 @@ test('an agent\'s pushes to its owner: a listening agent runs, a muted channel p
 });
 
 test('an agent that says it is stuck, blocked or failed, pushes its owner alone, once an hour, the hour a message\'s stuck push shares, under their choice for it; an organization\'s agent pushes no one', async () => {
-  const { konnect, ann, bo, cy, agent, pushed, phone } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
-  await konnect.registerPushDevice(await phone('bo'), token('b2'), 'android');
-  await konnect.registerPushDevice(ann, token('a'), 'ios');
-  await konnect.registerPushDevice(cy, token('c'), 'ios');
+  const { konnect, ann, bo, cy, agent, pushed, browser } = await hub();
+  await subscribe(konnect, bo, 'b');
+  await subscribe(konnect, await browser('bo'), 'b2');
+  await subscribe(konnect, ann, 'a');
+  await subscribe(konnect, cy, 'c');
   const free = () => konnect.db.query(`update notification_pref set agents_stuck_pushed = '{}'`);
 
-  // Blocked: Bo's devices, and nobody else's, with the line it gave and its screen to open.
+  // Blocked: Bo's browsers, and nobody else's, with the line it gave and its screen to open.
   expect(await konnect.agentSaidStuck(agent, 'blocked', 'Claude needs your permission to use Bash')).toStrictEqual({ queued: true });
   expect((await jobs(konnect)).map((j) => j.payload)).toStrictEqual([{ said: { agent: 'bo-claude', state: 'blocked', note: 'Claude needs your permission to use Bash' } }]);
   expect((await konnect.outboxJobs()).map((j) => j.subject)).toStrictEqual(['hub agent bo-claude']);
-  expect((await pushed()).messages).toStrictEqual(['b2', 'b'].map((t) => ({
-    to: token(t), title: 'bo/claude is stuck', body: 'Claude needs your permission to use Bash', badge: 0, sound: 'default', data: { team: 'hub', kind: 'agent', agent: 'bo-claude', reason: 'blocked' },
+  expect((await pushed()).messages).toStrictEqual(['b', 'b2'].map((t) => ({
+    to: endpoint(t), web: KEYS, title: 'bo/claude is stuck', body: 'Claude needs your permission to use Bash', badge: 0, data: { team: 'hub', kind: 'agent', agent: 'bo-claude', reason: 'blocked' },
   })));
   expect(await jobs(konnect)).toStrictEqual([]);
   // Within the hour: nothing is queued, for failed neither, and a message that finds it not running pushes nothing: one hour, shared.
@@ -748,8 +759,8 @@ test('an agent that says it is stuck, blocked or failed, pushes its owner alone,
   await free();
   expect(await konnect.agentSaidStuck(agent, 'failed')).toStrictEqual({ queued: true });
   expect(await konnect.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
-  expect((await pushed()).messages.map((m) => [m.to, m.title, m.body, m.data])).toStrictEqual(['b2', 'b'].map((t) => [
-    token(t), 'bo/claude is stuck', 'Its last turn ended in an error, and it does nothing more until you look.', { team: 'hub', kind: 'agent', agent: 'bo-claude', reason: 'failed' },
+  expect((await pushed()).messages.map((m) => [m.to, m.title, m.body, m.data])).toStrictEqual(['b', 'b2'].map((t) => [
+    endpoint(t), 'bo/claude is stuck', 'Its last turn ended in an error, and it does nothing more until you look.', { team: 'hub', kind: 'agent', agent: 'bo-claude', reason: 'failed' },
   ]));
 
   // A line is one line, and no longer than a state's note.
@@ -770,7 +781,7 @@ test('an agent that says it is stuck, blocked or failed, pushes its owner alone,
   }
   await konnect.setNotificationPrefs(bo, { level: 'mentions_and_dms', hide_preview: false });
 
-  // Bo's choice for the agent: never queues nothing, and one set after the job was queued sends nothing; so does level none, and Bo listening.
+  // Bo's choice for the agent: never queues nothing, and one set after the job was queued sends nothing; so does level none. Bo listening is told as ever.
   await free();
   await konnect.setNotificationPrefs(bo, { level: 'mentions_and_dms', agents: { claude: 'never' } });
   expect(await konnect.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
@@ -782,22 +793,20 @@ test('an agent that says it is stuck, blocked or failed, pushes its owner alone,
   expect(await konnect.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
   await konnect.setNotificationPrefs(bo, { level: 'all' });
   expect(await konnect.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: true });
+  // Queued again: the hour wasn't spent by the push that wasn't sent.
   const boSession = (await konnect.db.query<{ id: string }>(`select id from session where actor_id = 'bo' and ended_at is null limit 1`)).rows[0].id;
-  expect((await pushed([boSession])).messages).toStrictEqual([]);
-  // The hour wasn't spent by a push that wasn't sent.
+  expect((await pushed([boSession])).messages).toHaveLength(2);
   konnect.push.listening = () => [];
-  expect(await konnect.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: true });
-  expect((await pushed()).messages).toHaveLength(2);
 
   // A person's session is refused; any other state is none of this.
   expect(await rejection(konnect.agentSaidStuck(bo, 'blocked'))).toMatch(/AccessError: bo is a person/);
   expect(await rejection(konnect.agentSaidStuck(agent, 'idle' as 'blocked'))).toMatch(/LimitError: only blocked and failed are stuck/);
 
-  // Bo without a live device: nothing queued. Push off: nothing queued.
+  // Bo without a live subscription: nothing queued. Push off: nothing queued.
   await free();
-  await konnect.db.query(`delete from push_device where actor_id = 'bo'`);
+  await konnect.db.query(`delete from web_push_subscription where actor_id = 'bo'`);
   expect(await konnect.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   konnect.push.send = null;
   expect(await konnect.agentSaidStuck(agent, 'blocked')).toStrictEqual({ queued: false });
   expect(await jobs(konnect)).toStrictEqual([]);
@@ -805,7 +814,7 @@ test('an agent that says it is stuck, blocked or failed, pushes its owner alone,
 
 test('an organization\'s agent that says it is stuck pushes no one: it has no person who owns it', async () => {
   const { konnect, ann, pushed } = await hub();
-  await konnect.registerPushDevice(ann, token('a'), 'ios');
+  await subscribe(konnect, ann, 'a');
   await konnect.addOrganization('acme');
   await konnect.addMember('acme', 'ann', 'owner');
   await konnect.addActor('acme-bot', { owner: 'acme' });
@@ -817,9 +826,9 @@ test('an organization\'s agent that says it is stuck pushes no one: it has no pe
   expect((await pushed()).messages).toStrictEqual([]);
 });
 
-test('no line of a stuck agent waits where no push would carry it, or outlives its team, itself or its owner; a listening owner queues nothing; and what hides or reorders text is stripped', async () => {
+test('no line of a stuck agent waits where no push would carry it, or outlives its team, itself or its owner; and what hides or reorders text is stripped', async () => {
   const { konnect, ann, bo, agent, signIns, pushed } = await hub();
-  await konnect.registerPushDevice(bo, token('b'), 'ios');
+  await subscribe(konnect, bo, 'b');
   const free = () => konnect.db.query(`update notification_pref set agents_stuck_pushed = '{}'; delete from outbox`);
   const payloads = async () => (await jobs(konnect)).map((j) => j.payload);
 
@@ -834,15 +843,8 @@ test('no line of a stuck agent waits where no push would carry it, or outlives i
   expect(await payloads()).toStrictEqual([{ said: { agent: 'bo-claude', state: 'failed' } }]);
   await konnect.setNotificationPrefs(bo, { level: 'mentions_and_dms', hide_preview: false });
 
-  // Bo listens in the team: nothing is queued, however often its state flips.
-  await free();
-  const boSession = (await konnect.db.query<{ id: string }>(`select id from session where actor_id = 'bo' and ended_at is null limit 1`)).rows[0].id;
-  konnect.push.listening = () => [boSession];
-  for (const state of ['blocked', 'failed', 'blocked'] as const) expect(await konnect.agentSaidStuck(agent, state, 'x')).toStrictEqual({ queued: false });
-  expect(await payloads()).toStrictEqual([]);
-  konnect.push.listening = () => [];
-
   // Zero-width and bidirectional controls never reach a push; other controls are spaces.
+  await free();
   await konnect.agentSaidStuck(agent, 'blocked', 'pay\u202Eeod\u200B.\u2066exe\u2069\uFEFF now\u0085please');
   expect(await payloads()).toStrictEqual([{ said: { agent: 'bo-claude', state: 'blocked', note: 'payeod.exe now please' } }]);
 
@@ -858,8 +860,8 @@ test('no line of a stuck agent waits where no push would carry it, or outlives i
   await konnect.unarchive({ team: 'hub' });
   await free();
   const third = await konnect.openSession('bo-claude', { team: 'hub' });
-  const boAgain = await appSignIn(konnect, 'bo', 'hub');
-  await konnect.registerPushDevice(boAgain.access, token('b'), 'ios');
+  const boAgain = await webSignIn(konnect, 'bo', 'hub');
+  await subscribe(konnect, boAgain.access, 'b');
   expect(await konnect.agentSaidStuck(third, 'blocked', 'waits')).toStrictEqual({ queued: true });
   expect(await payloads()).toHaveLength(1);
   await konnect.deleteOwnAccount(boAgain.access, 'bo');
@@ -868,12 +870,12 @@ test('no line of a stuck agent waits where no push would carry it, or outlives i
   void ann; void signIns;
 });
 
-test('@humans is a mention to push: under mentions_and_dms every person with a device is pushed it but its sender; an agent\'s @humans pushes no one', async () => {
+test('@humans is a mention to push: under mentions_and_dms every person with a subscribed browser is pushed it but its sender; an agent\'s @humans pushes no one', async () => {
   const { konnect, ann, bo, cy, agent, pushed } = await hub();
-  for (const [s, t] of [[ann, 'a'], [bo, 'b'], [cy, 'c']] as const) await konnect.registerPushDevice(s, token(t), 'ios');
+  for (const [s, t] of [[ann, 'a'], [bo, 'b'], [cy, 'c']] as const) await subscribe(konnect, s, t);
   const to = async () => [...new Set((await pushed()).messages.map((m) => m.to))].sort();
   await konnect.sendChannelMessage(ann, 'general', 'lunch, @humans?');
-  expect(await to()).toStrictEqual([token('b'), token('c')]);
+  expect(await to()).toStrictEqual([endpoint('b'), endpoint('c')]);
   await konnect.sendChannelMessage(agent, 'general', 'lunch, @humans?');
   expect(await to()).toStrictEqual([]);
 });

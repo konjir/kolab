@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import pg from 'pg';
 import { MIGRATIONS } from '@konjir/db';
 import { ADMIN_DOER, type AccessLevel, type ArchiveTarget, type Doer, type OrgRole, type Visibility } from '@konjir/types';
-import { APP_REDIRECT_URI, Konnect } from './konnect.js';
+import { Konnect, webMachine } from './konnect.js';
 
 /**
  * konnect as tests drive it. konnect itself makes every write name who made it, with no default
@@ -115,12 +115,10 @@ export async function statements(fn: () => Promise<unknown>): Promise<number> {
  * after the file. Its outbox worker isn't started: a test drains the outbox (drainOutbox) or
  * starts the worker as it needs.
  */
-export async function openKonnect(options: Parameters<typeof Konnect.open>[0] & { appDevSchemes?: boolean; selfRegistration?: boolean } = {}): Promise<TestKonnect> {
-  const { appDevSchemes, selfRegistration, onStatement, ...rest } = options;
+export async function openKonnect(options: Parameters<typeof Konnect.open>[0] & { selfRegistration?: boolean } = {}): Promise<TestKonnect> {
+  const { selfRegistration, onStatement, ...rest } = options;
   const store = rest.dataDir || rest.databaseUrl ? {} : await testStore();
   const konnect = await TestKonnect.open({ ...rest, ...store, onStatement: (sql) => { counted += 1; onStatement?.(sql); } });
-  // konnect's development builds' schemes are redirect URIs in tests, as in local-konnect (KONJIR_APP_DEV_SCHEMES=on); never in production.
-  konnect.appRedirects.devSchemes = appDevSchemes ?? true;
   // Anyone signs up and makes teams, as before konnect was by invitation, unless a test says not:
   // most tests make their people that way. Never so outside tests.
   konnect.selfRegistration.open = selfRegistration ?? true;
@@ -176,22 +174,24 @@ export async function closeOpened(since: OpenedMark = NOTHING_OPENED) {
   if (errors.length > 1) throw new AggregateError(errors, `${errors.length} teardown steps failed`);
 }
 
+/** konnect's own client, konnect in a browser (apps/server's WEB_CLIENT): the one whose sign-in the app's own verbs take (Konnect's appSession). */
+export const WEB_CLIENT = 'konjir-web';
+
 /**
- * Signs `person` in through konnect's own app, straight through the engine, as its phone does over
- * HTTP: a client whose one redirect URI is the app's production one, APP_REDIRECT_URI (a new one each time, as each install
- * registers its own, unless `client` names one; `redirectUri` gives another of the app's, such as the browser's), a `choose:kolab` sign-in, the person identified,
- * consent to `team`, and the code exchanged. Its grant is the app's, which the app-only verbs
- * (switchTeam, registerPushDevice and the like) take.
+ * Signs `person` in to konnect's own app, konnect in a browser, straight through the engine, as the
+ * server's web callback does over HTTP: an authorization of konnect's own client (WEB_CLIENT), the
+ * person identified, consent as themselves to `team`, and the code exchanged, on a browser's machine
+ * of its own. Its grant is konnect's own, which the app's verbs (myTeams, registerWebPush and the
+ * like) take, and whose session reaches the person's other teams by naming them (teamSession).
  */
-export async function appSignIn(konnect: Konnect, person: string, k: string, opts: { client?: string; redirectUri?: string } = {}) {
-  const redirectUri = opts.redirectUri ?? APP_REDIRECT_URI;
-  const client = opts.client ?? (await konnect.registerClient({ name: 'konnect', redirectUris: [redirectUri] })).id;
+export async function webSignIn(konnect: Konnect, person: string, k: string) {
+  const redirectUri = 'https://konnect.example/web/callback';
   const verifier = randomBytes(32).toString('base64url');
-  const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: client, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url'), scope: 'konjir choose:kolab' });
+  const { binding, state } = await konnect.beginAuthorization({ provider: 'github', clientId: WEB_CLIENT, redirectUri, codeChallenge: createHash('sha256').update(verifier).digest('base64url') });
   const { csrf } = await konnect.identifyAuthorization(binding, state, person);
-  const { code } = await konnect.consentPerson(binding, csrf, { team: k });
-  const t = await konnect.exchangeCode({ code, clientId: client, redirectUri, codeVerifier: verifier });
-  return { access: t.accessToken, refresh: t.refreshToken, client, session: t.session };
+  const { code } = await konnect.consent(binding, csrf, { as: { kind: 'self' }, team: k }, { selfOnly: true });
+  const t = await konnect.exchangeCode({ code, clientId: WEB_CLIENT, redirectUri, codeVerifier: verifier, machine: webMachine(randomBytes(32).toString('base64url')) });
+  return { access: t.accessToken, refresh: t.refreshToken, client: WEB_CLIENT, session: t.session };
 }
 
 /** The team tests work in, owned by the organization `test-org`. */

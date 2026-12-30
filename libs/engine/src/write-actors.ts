@@ -88,8 +88,6 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   // A person ends a session of their own (D103): its grant revoked as theirs, and it ended by them.
   endOwnSession: { recorded: ['oauth_grant.revoked_by', 'session.ended_by'] },
   switchSession: { recorded: ['session.ended_by', 'session.opened_by'] },
-  // konnect's app moves its grant to another of the person's teams (konjir_switch_team): the session ended, and the new one opened, by the person.
-  switchTeam: { recorded: ['session.ended_by', 'session.opened_by'] },
   // A person's web session works in another of their teams through a team session it opens there, by them (migration 0068).
   teamSession: { recorded: ['session.opened_by'] },
   // From konnect's app's sign-in, as the sign-in page's Accept, Decline and team:<name> intent:create do it.
@@ -103,7 +101,6 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   oauthClient: { unsigned: 'authorization_pending' },
   beginAuthorization: { unsigned: 'authorization_pending' },
   identifyAuthorization: { recorded: ['oauth_request.actor_id'] },
-  restartIdentification: { unsigned: 'authorization_pending' },
   abandonAuthorization: { unsigned: 'authorization_dropped' },
   declineAuthorization: { unsigned: 'authorization_dropped' },
   consent: { recorded: ['oauth_code.person_id', 'team.created_by', 'actor.created_by', 'audit_event:grant.set'] },
@@ -183,10 +180,8 @@ export const WRITE_ACTORS: Record<string, { recorded: ActorRecord[] } | { system
   claimLease: { recorded: ['team_lease.holder'] },
   releaseLease: { recorded: ['team_lease.ended_by'] },
   breakLease: { recorded: ['team_lease.ended_by'] },
-  // Push (migration 0058): a device and prefs name the person whose session set them; unregistering
-  // leaves no row, so it is audited. A message's push job is queued in its send's own transaction, by its sender's send.
-  registerPushDevice: { recorded: ['push_device.actor_id'] },
-  unregisterPushDevice: { recorded: ['audit_event:push_device.unregistered'] },
+  // Push (migration 0058): prefs name the person whose session set them. A message's push job is
+  // queued in its send's own transaction, by its sender's send.
   setNotificationPrefs: { recorded: ['notification_pref.actor_id'] },
   // Web push (migration 0067, prototype): a subscription names the person whose session made it.
   // Unregistering leaves no row, so it is audited.

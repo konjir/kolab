@@ -15,11 +15,8 @@ export interface IdentityProvider {
    * Where to send the browser to sign in. konnect is the provider's OAuth client: `redirectUri` is
    * konnect's callback, `state` binds the answer to this sign-in (CSRF), and `codeChallenge` is the
    * S256 PKCE challenge of the verifier `identify` will be given.
-   * `prompt: 'select_account'` asks the provider to let the person choose which of their accounts
-   * signs in, rather than going on with the one their browser is signed in to there; one that has
-   * no such prompt ignores it.
    */
-  authorizationUrl(p: { redirectUri: string; state: string; codeChallenge: string; prompt?: 'select_account' }): string;
+  authorizationUrl(p: { redirectUri: string; state: string; codeChallenge: string }): string;
   /**
    * The origin `authorizationUrl` sends the browser to, when it is not konnect's own: a form whose
    * answer is a redirect there must name it in the page's form-action (CSP3). Undefined for a
@@ -74,7 +71,7 @@ export class GitHubIdentity implements IdentityProvider {
 
   get authorizationOrigin() { return new URL(this.web).origin; }
 
-  authorizationUrl(p: { redirectUri: string; state: string; codeChallenge: string; prompt?: 'select_account' }): string {
+  authorizationUrl(p: { redirectUri: string; state: string; codeChallenge: string }): string {
     const u = new URL('/login/oauth/authorize', this.web);
     u.searchParams.set('client_id', this.config.clientId);
     u.searchParams.set('redirect_uri', p.redirectUri);
@@ -82,8 +79,6 @@ export class GitHubIdentity implements IdentityProvider {
     u.searchParams.set('code_challenge', p.codeChallenge);
     u.searchParams.set('code_challenge_method', 'S256');
     u.searchParams.set('allow_signup', 'true');
-    // GitHub shows its account picker for it, so a person signed in there as one account can choose another.
-    if (p.prompt) u.searchParams.set('prompt', p.prompt);
     return u.toString();
   }
 
@@ -182,11 +177,7 @@ export class StubIdentity implements IdentityProvider {
     return this.accounts.get(login.toLowerCase());
   }
 
-  /** The prompt each authorizationUrl was asked with, in order: what GitHub would have been asked. */
-  readonly prompts: (string | undefined)[] = [];
-
-  authorizationUrl(p: { redirectUri: string; state: string; codeChallenge: string; prompt?: 'select_account' }): string {
-    this.prompts.push(p.prompt);
+  authorizationUrl(p: { redirectUri: string; state: string; codeChallenge: string }): string {
     const who = this.queue.shift() ?? this.as;
     const u = new URL(p.redirectUri);
     u.searchParams.set('state', p.state);
