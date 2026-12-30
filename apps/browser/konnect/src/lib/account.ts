@@ -10,7 +10,9 @@ import { teamHref } from './routes.ts';
 
 /** A refusal for a person to read (saidOf), without what konnect adds for an agent to do next. */
 export function refusalOf(e: unknown): string {
-  return saidOf(e).replace(/\s*(?:Nothing was written\. )?Read the message and adjust the request(?:; do not retry unchanged)?\.$/, '');
+  return saidOf(e)
+    .replace(/\s*(?:Nothing was written\. )?Read the message and adjust the request(?:; do not retry unchanged)?\.$/, '')
+    .replace(/\s*Your access to this team does not allow it\. Access is granted by an admin of the team; do not retry unchanged\.$/, '');
 }
 
 /**
@@ -23,7 +25,9 @@ export function teamRefusal(e: unknown): { text: string; suggest?: string } {
   const taken = /^The team name (\S+) is taken\b/.exec(said)?.[1];
   if (!taken) return { text: said };
   const suggest = /\bThe name (\S+) is free\./.exec(said)?.[1];
-  return { text: `${taken} is taken: no two teams here share a name.`, ...(suggest ? { suggest } : {}) };
+  // Their own team's name, as after a Create whose answer was lost: said so, since it may be the one they just made.
+  const theirs = /\bby a team you are a member of\b/.test(said);
+  return { text: theirs ? `${taken} is taken, by a team you are already in: no two teams here share a name.` : `${taken} is taken: no two teams here share a name.`, ...(suggest ? { suggest } : {}) };
 }
 
 /** One blocker as the screen lists it: what it is, and, where the app can deal with it, where. */

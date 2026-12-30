@@ -28,8 +28,12 @@ const BUDGET = {
   answers: 12,
   /** konjir_list_my_agents_status, however many agents the person has (about 5, and 7 more for each agent, before). */
   myAgents: 11,
-  /** konjir_list_my_teams from the app's cookie, however many teams they are in (8 or so for each team before). */
-  myTeams: 8,
+  /**
+   * konjir_list_my_teams from the app's cookie, however many teams they are in (8 or so for each
+   * team before): 8, and one to ask whether the person is a Konjir admin (makes_teams), which a
+   * server that is by invitation asks each time.
+   */
+  myTeams: 9,
 };
 
 /** That `n` is within the budget `name`: a failure names the budget, and what it cost. */
@@ -119,7 +123,11 @@ test('an agent\'s answers, with nothing unread, run at most the budget\'s statem
 test('a person\'s agents\' status and their teams each cost the same however many agents and teams they have', async () => {
   const { konnect, bo, cookie, tool } = await serve();
   const agents = () => cost(() => tool('konjir_list_my_agents_status', {}, { authorization: `Bearer ${bo}` }));
-  const teams = () => cost(() => tool('konjir_list_my_teams', {}, { cookie, 'konjir-team': 'hub' }));
+  // Counted as a server that is by invitation runs it (the tests' own is open to anyone, which spares it asking whether the person is a Konjir admin, for makes_teams).
+  const teams = async () => {
+    konnect.selfRegistration.open = false;
+    try { return await cost(() => tool('konjir_list_my_teams', {}, { cookie, 'konjir-team': 'hub' })); } finally { konnect.selfRegistration.open = true; }
+  };
   const [oneAgent, twoTeams] = [await agents(), await teams()];
   for (const n of [1, 2]) {   // a person makes at most 3 teams in 10 minutes, ops among Ed's
     await konnect.addActor(`bo-more${n}`, { owner: 'bo', ...by });
