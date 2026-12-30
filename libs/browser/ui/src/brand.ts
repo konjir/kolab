@@ -1,8 +1,8 @@
-import { HORIZON_CSS, THEMES, THEME_STORAGE_KEY, WORDMARK_CSS, themeCss, type Theme } from '@konjir/brand';
+import { THEMES, THEME_STORAGE_KEY, WORDMARK_CSS, themeCss, type Theme } from '@konjir/brand';
 
-/** The style sheet every app loads (src/brand.css, generated from this): the tokens, the wordmark's and the horizon's rules. */
+/** The style sheet every app loads (src/brand.css, generated from this): the tokens and the wordmark's rules. */
 export function brandCss(): string {
-  return `/* Generated from @konjir/brand by npm run brand -w @konjir/browser-ui. Don't edit. */\n${themeCss()}\n${WORDMARK_CSS}\n${HORIZON_CSS}\n`;
+  return `/* Generated from @konjir/brand by npm run brand -w @konjir/browser-ui. Don't edit. */\n${themeCss()}\n${WORDMARK_CSS}\n`;
 }
 
 /** The theme a page shows: the one stored, else the system's. */

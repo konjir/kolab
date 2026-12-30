@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # konnect's Docker image (docs/plans/konnect-pwa-self-hosting.md, part 5): konnect's server
-# (konnect-server) and konnect's web app (apps/browser/konnect; not www), as one non-root process
+# (konnect-server) and konnect's web app (apps/browser/konnect), as one non-root process
 # on one port, its data all in Postgres. Every setting is a KONJIR_* environment variable
 # (deploy/aws/README.md lists them). Migrations run as it starts, as the server always runs them,
 # and GET /healthz answers ok once the database does.
@@ -22,7 +22,7 @@ WORKDIR /src
 ENV NX_DAEMON=false NX_NO_CLOUD=true NX_TUI=false CI=true
 COPY . .
 # Only the image's workspaces (deploy/image/workspaces.mjs): the server with what it depends on,
-# and konnect's app with its libraries. Never www, nor konnect's CLI.
+# and konnect's app with its libraries. Never konnect's CLI.
 RUN node deploy/image/workspaces.mjs @konjir/server @konjir/browser-konnect > /tmp/workspaces \
  && npm ci --ignore-scripts --include-workspace-root $(sed 's/^/--workspace /' /tmp/workspaces) --no-audit --no-fund --loglevel=error \
  && node_modules/.bin/nx run-many -t build -p $(tr '\n' ' ' < /tmp/workspaces) --skip-nx-cache --output-style=static \
@@ -36,7 +36,6 @@ RUN mkdir -p /out/data \
       mkdir -p "/out/$d" && cp "$d/package.json" "/out/$d/"; \
       if [ -d "$d/dist" ] && grep -qx "$(node -p "require('./$d/package.json').name")" /tmp/workspaces; then cp -r "$d/dist" "/out/$d/"; fi; \
     done \
- && rm -rf /out/apps/browser/www/dist \
  && cp /tmp/workspaces /out/.workspaces
 
 # ---- deps: production dependencies alone. The browser apps' are all build-time

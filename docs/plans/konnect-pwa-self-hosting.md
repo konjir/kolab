@@ -107,6 +107,8 @@ Feature parity, screen by screen: Home and "Jump to…", conversations (channels
 
 ## 3. The marketing site
 
+*Undone on 2026-12-29: the site stopped being served when Konjir's production was deleted, and `apps/browser/www` was removed, since nothing is to serve the site again for now (Lee). It is in the history; konnect's guide is `docs/guide.md`. What follows is the plan as it was.*
+
 - `apps/browser/www` builds www.konjir.com, with the org page at `/` and konnect's section, `/konnect/`, as the site has now, linking to the app at `konnect.<domain>`. It builds from the same sources (`site/src/`'s Markdown and pages move into it), with `libs/browser/ui`'s header, palettes and theme switch, so the site and the app share their look.
 - The build output is no longer committed: CI builds the site, and the `site` module publishes what it built, as it publishes `site/` today (Konjir's CDK stack, once part 6 moves it). `konjir.com` still redirects to `www`.
 - Pages for the native app go: `/konnect/app/oauth/` (the phone app's sign-in landing) and the App Store links; the privacy policy stays, updated. A self-hosting page, `/konnect/self-hosting/`, is added (*Docs* below).
@@ -192,7 +194,7 @@ In order, so no one is stranded:
 2. **Tell iPhone users,** through one last over-the-air update of the native app: a banner on Home that the app is moving to the web, with the address and how to add it to the Home Screen, and the date the app stops.
 3. **After that date** (Lee's to set):
    - Remove the app from sale in App Store Connect (Lee), and delete the TestFlight builds.
-   - Remove `apps/konnect-mobile`, `site/` and `deploy/site/`'s build. (Done: the app earlier, the site's build on 2026-12-29, its content and fonts moving into `apps/browser/www`.)
+   - Remove `apps/konnect-mobile`, `site/` and `deploy/site/`'s build. (Done: the app earlier, the site's build on 2026-12-29, its content and fonts moving into `apps/browser/www`, which was itself removed that day: part 3.)
    - Remove workflows `mobile.yml`, `mobile-e2e.yml`, `mobile-release.yml`, and from `release.yml` the fingerprint job, the app's build, "Update the app", the guard on `expo.install.exclude`, and the `app-stores` environment (and delete it in the repo's settings).
    - Remove the server's Expo push sender, `push_device` and its rows (a migration), `KONJIR_EXPO_ACCESS_TOKEN` and its SSM parameter, the app's OAuth redirect schemes (`KONJIR_APP_DEV_SCHEMES`, `appRedirects`), and the `konnect-web` Terraform module (its bucket and distribution).
    - Close the EAS project and the Expo account's push credentials.

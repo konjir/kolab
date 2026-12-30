@@ -29,7 +29,7 @@ Also left, since 2026-12-25, when Lee had the hourly limit on messages removed: 
 - For `rate_event`: drop the table and its three functions in the migration, and take out the delete from it when an account is deleted (`libs/engine/src/konnect.ts`), the counts of it in `messages.test.ts` and `limits.test.ts`, and its line in `delete-account.test.ts`'s list of columns. As with the host tables (below), a server still on the earlier release runs that delete, so deleting an account fails, and can be tried again, for the moments between the migration and the new server taking over.
 - The tests that insert leftover rows (`erase.test.ts`) or list these columns (`delete-account.test.ts`).
 - Keep the audit action `host.ended`: the audit log is never edited, and may hold it.
-- `site/src/www/privacy.md`: take out "What konnect kept to run agents on your other machines", change the policy's date, and rebuild with `node deploy/site/build.mjs`. Publish it once the migration has run, not before.
+- The privacy policy needs nothing: it went with the marketing site on 2026-12-29.
 - `docs/konnect.md`, *Starting agents*: take out the paragraph on the tables. Then delete this plan.
 
 A server still on the earlier release fails to delete a team, an account or an agent once the tables are gone, so those can fail for the moments between the migration and the new server taking over.

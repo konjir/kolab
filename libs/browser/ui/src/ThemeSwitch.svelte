@@ -4,9 +4,8 @@
   import { theme } from './theme.svelte.ts';
 
   // The theme switch, a radio group of the two themes: click to pick, an arrow key to swap, the
-  // checked one the tab stop. Rendered on a server it shows Predawn. In an app that hydrates,
-  // these handlers run it; on a page that doesn't (www), header.js runs the same markup through
-  // its data-theme-choice attributes.
+  // checked one the tab stop. Rendered on a server it shows Predawn; once the
+  // app hydrates, these handlers run it.
   const LABELS: Record<Theme, { label: string; title: string }> = {
     light: { label: 'Daybreak, the light theme', title: 'Daybreak' },
     dark: { label: 'Predawn, the dark theme', title: 'Predawn' },

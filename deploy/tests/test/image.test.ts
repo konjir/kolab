@@ -1,5 +1,5 @@
 // konnect's Docker image (deploy/image, docs/plans/konnect-pwa-self-hosting.md, part 5): the
-// workspaces it builds (the server's, and konnect's app, never www nor konnect's CLI), the
+// workspaces it builds (the server's, and konnect's app, never konnect's CLI), the
 // database URL its entry makes from RDS's secret in parts, and what the Dockerfile promises
 // (non-root, one port, a health check, installs that run no package's scripts).
 import { expect, test } from '@jest/globals';
@@ -13,12 +13,11 @@ const IMAGE = resolve(ROOT, 'deploy/image');
 type Parts = (env: Record<string, string | undefined>) => string | undefined;
 const { databaseUrlFromParts } = await import(pathToFileURL(resolve(IMAGE, 'entrypoint.mjs')).href) as { databaseUrlFromParts: Parts };
 
-test('the image builds the server\'s workspaces, and konnect\'s app with its libraries: never www, nor konnect\'s CLI', () => {
+test('the image builds the server\'s workspaces, and konnect\'s app with its libraries, and never konnect\'s CLI', () => {
   const ws = spawnSync(process.execPath, [resolve(IMAGE, 'workspaces.mjs'), '@konjir/server', '@konjir/browser-konnect'], { cwd: ROOT, encoding: 'utf8' });
   expect([ws.status, ws.stderr]).toStrictEqual([0, '']);
   const list = ws.stdout.trim().split('\n');
   expect(list).toEqual(expect.arrayContaining(['@konjir/server', '@konjir/engine', '@konjir/browser-konnect', '@konjir/browser-ui', '@konjir/konnect-client']));
-  expect(list).not.toContain('@konjir/browser-www');
   expect(list).not.toContain('@konjir/konnect');
   const dockerfile = readFileSync(resolve(IMAGE, 'Dockerfile'), 'utf8');
   expect(dockerfile).toContain('node deploy/image/workspaces.mjs @konjir/server @konjir/browser-konnect');

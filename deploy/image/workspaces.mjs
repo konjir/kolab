@@ -2,8 +2,7 @@
 // The workspaces the Docker image installs and builds (deploy/image/Dockerfile): konnect's server,
 // the @konjir/server package (apps/server), and konnect's web app, @konjir/browser-konnect
 // (apps/browser/konnect), which the server serves, with every workspace either depends on, from the
-// package.json files in the checkout. Nothing else: not the konnect CLI, which a server never runs,
-// nor the marketing site.
+// package.json files in the checkout. Nothing else: not the konnect CLI, which a server never runs.
 //
 //   node deploy/image/workspaces.mjs            one name a line
 //   node deploy/image/workspaces.mjs @konjir/server @konjir/browser-konnect
