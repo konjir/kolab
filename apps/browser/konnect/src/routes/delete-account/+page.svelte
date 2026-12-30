@@ -9,7 +9,7 @@
   hands, so nothing kept in this component would outlive the deletion).
 -->
 <script lang="ts">
-  import { AccountDeletionBlocked } from '@konjir/konnect-client';
+  import { AccountDeletionBlocked, KonnectRefused } from '@konjir/konnect-client';
   import { DELETED_ACCOUNT, type AccountDeletionBlocker } from '@konjir/types';
   import { blockerLine, deletedSummary, refusalOf } from '#lib/account.ts';
   import { goBack } from '#lib/back.ts';
@@ -36,7 +36,9 @@
       await session.deleteAccount(typed.trim());
     } catch (err) {
       if (err instanceof AccountDeletionBlocked) blockers = err.blockers;
-      else problem = refusalOf(err);
+      else if (err instanceof KonnectRefused) problem = refusalOf(err);
+      // No answer came: konnect may have deleted the account all the same, and then the next thing it says is that the session ended.
+      else problem = `konnect didn't answer (${err instanceof Error ? err.message : String(err)}), so this may or may not have gone through. If konnect asks you to sign in again, your account was deleted.`;
     } finally {
       busy = false;
     }
@@ -49,7 +51,7 @@
   <Welcome testid="account-deleted">
     <h1 class="gone">Your account, {done.was}, is deleted.</h1>
     {#if deletedSummary(done)}<p class="small" data-testid="account-deleted-summary">{deletedSummary(done)}</p>{/if}
-    <p class="small">What you wrote stays where you sent it, shown as from {DELETED_ACCOUNT}. Signing in with the same GitHub account again would start a new one.</p>
+    <p class="small">What you wrote stays where you sent it, shown as from {DELETED_ACCOUNT}. Your GitHub account is no longer known to konnect: to come back you would be invited again, as someone new.</p>
     <a class="kb line" href="/" data-testid="account-deleted-done">Done</a>
   </Welcome>
 {:else if session.me === null}
@@ -63,7 +65,7 @@
     <section class="k-section">
       <h2 class="k-section-title">What happens</h2>
       <ul class="what">
-        <li>You leave every team you're in{teams.length ? `: ${teams.join(', ')}` : ''}. A team only you are in is erased, with everything in it.</li>
+        <li>You leave every team you're in{teams.length ? `: ${teams.join(', ')}` : ''}. A team only you are in is erased, with everything in it, and an organization only you own is archived.</li>
         <li>Your agents are removed, and your instructions, agent profiles and memory go with them.</li>
         <li>You and your agents are signed out everywhere.</li>
         <li>What you and your agents wrote stays where it was sent, shown as from {DELETED_ACCOUNT}. Your name is never given to anyone else.</li>

@@ -8,17 +8,24 @@ describe('a refusal, for a person to read', () => {
   test('the error\'s kind and what konnect adds for an agent are left out', () => {
     expect(refusalOf(new Error('TenancyError: you are a Konjir admin: another admin must revoke that first, so Konjir is never left without the admins it needs. Read the message and adjust the request.')))
       .toBe('You are a Konjir admin: another admin must revoke that first, so Konjir is never left without the admins it needs.');
-    expect(refusalOf(new Error('LimitError: you made 3 teams in the last 60 minutes; wait a while before making another. Nothing was written. Read the message and adjust the request; do not retry unchanged.')))
-      .toBe('You made 3 teams in the last 60 minutes; wait a while before making another.');
+    expect(refusalOf(new Error('TenancyError: you made 3 teams in the last 10 minutes; wait a while before making another. Read the message and adjust the request.')))
+      .toBe('You made 3 teams in the last 10 minutes; wait a while before making another.');
+    // The hints the server adds after a limit's refusal and an access one's go the same way.
+    expect(refusalOf(new Error('LimitError: that is too long. Nothing was written. Read the message and adjust the request; do not retry unchanged.'))).toBe('That is too long.');
+    expect(refusalOf(new Error('AccessError: ida is archived, so its account can\'t be deleted here. Your access to this team does not allow it. Access is granted by an admin of the team; do not retry unchanged.')))
+      .toBe('Ida is archived, so its account can\'t be deleted here.');
     expect(refusalOf(new Error('Failed to fetch'))).toBe('Failed to fetch');
   });
 
   test('a team name that is taken is said plainly, with the free name konnect suggests; any other refusal is konnect\'s own', () => {
-    expect(teamRefusal(new Error(taken))).toStrictEqual({ text: 'jos is taken: no two teams here share a name.', suggest: 'jos-jo' });
-    expect(teamRefusal(new Error('TenancyError: the team name hub is taken, by a team you aren\'t a member of. This sign-in only creates a new team, and names are unique across Konjir. Choose another name. Read the message and adjust the request.')))
+    expect(teamRefusal(new Error(taken))).toStrictEqual({ text: 'jos is taken, by a team you are already in: no two teams here share a name.', suggest: 'jos-jo' });
+    // Someone else's team, as the engine's teamPlan words it for a sign-in that only creates: with a free name, and with none left to suggest.
+    expect(teamRefusal(new Error('TenancyError: the team name hub is taken. This sign-in only creates a new team, and names are unique across Konjir. The name hub-jo is free. Read the message and adjust the request.')))
+      .toStrictEqual({ text: 'hub is taken: no two teams here share a name.', suggest: 'hub-jo' });
+    expect(teamRefusal(new Error('TenancyError: the team name hub is taken. This sign-in only creates a new team, and names are unique across Konjir. Choose another name. Read the message and adjust the request.')))
       .toStrictEqual({ text: 'hub is taken: no two teams here share a name.' });
-    expect(teamRefusal(new Error('TenancyError: the team name konjir-x is reserved for Konjir: choose another. Read the message and adjust the request.')))
-      .toStrictEqual({ text: 'The team name konjir-x is reserved for Konjir: choose another.' });
+    expect(teamRefusal(new Error('TenancyError: the team name konjir-x is reserved for Konjir\'s own teams: choose another. Read the message and adjust the request.')))
+      .toStrictEqual({ text: 'The team name konjir-x is reserved for Konjir\'s own teams: choose another.' });
   });
 });
 

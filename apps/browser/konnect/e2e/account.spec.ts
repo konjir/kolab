@@ -41,7 +41,7 @@ test('someone who may make teams makes one from the team menu: its name is made 
   // Taken, by a team of hers: konnect says so, and names a free one.
   await name.fill('jos');
   await create.click();
-  await expect(page.getByTestId('new-team-problem')).toContainText('jos is taken: no two teams here share a name.');
+  await expect(page.getByTestId('new-team-problem')).toContainText('jos is taken, by a team you are already in: no two teams here share a name.');
   await expect(page.getByTestId('new-team-problem')).not.toContainText('TenancyError');
   await expect(sheet).toBeVisible();
   // The free name konnect suggests is offered, and taken with a click.
@@ -107,6 +107,9 @@ test('a person deletes their account from the team menu: refused while a team of
   await expect(gone).toContainText('shown as from a deleted account');
   // Nobody is signed in here: no session's end is announced, and konnect's start asks for a sign-in.
   await expect(page.getByTestId('ended')).toHaveCount(0);
+  // What this browser kept of her went as on signing out: who was last here, and the push subscription.
+  expect(await page.evaluate(() => localStorage.getItem('konnect.person'))).toBeNull();
+  expect(await page.evaluate(async () => !!(await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription()))).toBe(false);
   await page.getByTestId('account-deleted-done').click();
   await expect(page.getByTestId('sign-in-screen')).toBeVisible();
   await page.goto(`${KONNECT}/nook`);
