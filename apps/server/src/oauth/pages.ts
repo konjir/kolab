@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Response } from 'express';
-import { APP_DEV_REDIRECT_URIS, setupDigest, type SetupPlan, type TeamIntent, type TeamPlan } from '@konjir/engine';
+import { setupDigest, type SetupPlan, type TeamIntent, type TeamPlan } from '@konjir/engine';
 import { escapeHtml, standalonePage, standalonePageCss } from '@konjir/brand';
 import type { Access, PendingInvitation } from '@konjir/types';
 
@@ -48,13 +48,9 @@ const csp = (formTargets: string[]) =>
  * source can't name: loopback http, `http://[::1]:<port>`, or https, `https://[2001:db8::1]/…`
  * (registration takes either). Then the scheme alone, `http:` or `https:` (CSP3 lets `http:` match
  * https too). That is broader, but the page's only form posts to konnect, and konnect's 303 goes only
- * to the sign-in's own registered redirect URI. Konnect's app's https ones, APP_HTTPS_REDIRECT_URIS, are
- * https like any others. One of its development builds' (APP_DEV_REDIRECT_URIS, which registration
- * took only on a server that allows them) has no origin: then its scheme, `com.konjir.konnect.dev:`
- * say, which matches that scheme alone. Anything else, none.
+ * to the sign-in's own registered redirect URI. Anything else, none.
  */
 export function formActionSource(redirectUri: string): string | undefined {
-  if (APP_DEV_REDIRECT_URIS.includes(redirectUri)) return redirectUri.slice(0, redirectUri.indexOf(':') + 1);
   let u: URL;
   try { u = new URL(redirectUri); } catch { return undefined; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return undefined;
@@ -339,8 +335,6 @@ interface PersonView {
   csrf: string;
   client: string;
   redirect: string;
-  /** The redirect is konnect's own app's (appRedirect), on a phone as likely as a computer: the page says "this device". */
-  native?: boolean;
   person: string; login: string; provider: string; created: boolean;
   /** The person is a Konjir admin: the app works as them, with every admin verb (D111), and the page says so. */
   konjirAdmin?: boolean;
@@ -359,12 +353,6 @@ export interface ChooseView extends PersonView {
   makesTeams?: boolean;
 }
 
-/**
- * The page konnect's own app's `choose:kolab` sign-in shows a person with a team (signInApp): about
- * who signed in alone, naming and choosing no team, which the app shows and changes itself.
- */
-export type ContinueView = PersonView;
-
 /** A `team:<name>` sign-in's page: what allowing it does (TeamPlan). */
 export interface TeamView extends PersonView {
   plan?: TeamPlan;
@@ -375,7 +363,7 @@ export interface TeamView extends PersonView {
 const personHidden = (v: PersonView) => `<input type="hidden" name="sign_in" value="${esc(v.signIn)}">
 <input type="hidden" name="csrf" value="${esc(v.csrf)}">`;
 const personIntro = (v: PersonView) => `<p class="muted">Signed in with ${esc(v.provider)} as <code>${esc(v.login)}</code>. ${v.created ? `Welcome: you are <code>${esc(v.person)}</code> here, new to konnect.` : `You are <code>${esc(v.person)}</code> here.`}</p>`;
-const personAsks = (v: PersonView) => `<p><strong>${esc(v.client)}</strong> on this ${v.native ? 'device' : 'computer'} asks to work in konnect as you, <code>${esc(v.person)}</code>, and gets its answer at <code>${esc(v.redirect)}</code>. Its name is what it calls itself: allow it only if you just started it. It gets a token that lasts 15 minutes and renews itself until you sign out or revoke it.${v.konjirAdmin ? ' <strong>You are a Konjir admin: this app can run every admin verb as you.</strong>' : ''}</p>`;
+const personAsks = (v: PersonView) => `<p><strong>${esc(v.client)}</strong> on this computer asks to work in konnect as you, <code>${esc(v.person)}</code>, and gets its answer at <code>${esc(v.redirect)}</code>. Its name is what it calls itself: allow it only if you just started it. It gets a token that lasts 15 minutes and renews itself until you sign out or revoke it.${v.konjirAdmin ? ' <strong>You are a Konjir admin: this app can run every admin verb as you.</strong>' : ''}</p>`;
 const denyOnly = (v: PersonView, why: string) => `<h1>This sign-in can't be allowed</h1>
 ${personIntro(v)}
 <form class="card" method="post" action="/oauth/consent">
@@ -414,26 +402,6 @@ ${teams}
 ${invitations}
 ${none}
 <div class="row"><button type="submit" name="decision" value="deny">${none ? 'Close' : 'Deny'}</button></div>
-</form>`;
-}
-
-/**
- * The page of konnect's own app's `choose:kolab` sign-in for a person with a team (ContinueView): who
- * signed in, and the app asking, as on every person's page (its name its own say-so, its redirect
- * URI, a Konjir admin told what it can do), on one primary button, *Continue as @<login>*
- * (`pick=continue`), and *Use a different GitHub account* (`pick=other-account`), which asks the
- * identity provider again. It names and chooses no team: Continue opens the session where konnect
- * says (appSignInTeam), and the app moves it from there. Nothing leaves for the app until it is posted.
- */
-export function continuePage(v: ContinueView): string {
-  return `<h1>Continue as <code>@${esc(v.login)}</code></h1>
-${personIntro(v)}
-<form class="card" method="post" action="/oauth/consent">
-${personAsks(v)}
-${v.error ? `<p class="err" role="alert">${esc(v.error)}</p>` : ''}
-${personHidden(v)}
-<div class="row"><button class="primary" type="submit" name="pick" value="continue">Continue as @${esc(v.login)}</button></div>
-<p><button class="link" type="submit" name="pick" value="other-account">Use a different ${esc(v.provider)} account</button></p>
 </form>`;
 }
 

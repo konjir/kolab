@@ -318,27 +318,26 @@ test('a person\'s own sign-in that leaves the team to the page is only for an ap
   expect(await rejection(konnect.consentPerson(local.binding, local.csrf, { team: 'acme', shown: 'member' }))).toMatch(/expired or was already used/);
 });
 
-test('konnect\'s own app, every redirect URI on its schemes, signs the person in as konnect\'s CLI does; a client mixing its scheme with any other redirect is refused, nothing made', async () => {
+test('a client that receives its answer anywhere but the person\'s own machine is refused a sign-in that leaves its team to the page, nothing made: one mixing a loopback redirect with another, and the retired phone app\'s link; a loopback client\'s code is good once', async () => {
   const konnect = await openKonnect();
-  const native = ['https://www.konjir.com/konnect/app/oauth', 'com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth'];
-  for (const mixed of [['https://www.konjir.com/konnect/app/oauth', 'https://app.example/cb'], ['https://www.konjir.com/konnect/app/oauth', CB]]) {
-    const m = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir team:acme', mixed);
-    expect([mixed, await rejection(konnect.consentPerson(m.binding, m.csrf, { team: 'acme', shown: 'make' }))])
-      .toStrictEqual([mixed, 'AccessError: a sign-in that leaves its team to the page is only for an app on your own computer or phone, and this one receives its answer elsewhere']);
+  for (const elsewhere of [['https://www.konjir.com/konnect/app/oauth'], ['https://www.konjir.com/konnect/app/oauth', 'https://app.example/cb'], [CB, 'https://app.example/cb'], ['https://app.example/cb', CB]]) {
+    const m = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir team:acme', elsewhere);
+    expect([elsewhere, await rejection(konnect.consentPerson(m.binding, m.csrf, { team: 'acme', shown: 'make' }))])
+      .toStrictEqual([elsewhere, 'AccessError: a sign-in that leaves its team to the page is only for an app on your own computer, and this one receives its answer elsewhere']);
   }
   expect(await konnect.teamRow('acme')).toBeUndefined();
-  const app = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir team:acme', native);
+  const app = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir team:acme', [CB, 'http://[::1]:9/cb']);
   const r = await konnect.consentPerson(app.binding, app.csrf, { team: 'acme', shown: 'make' });
-  expect([r.team, r.made, r.redirectUri]).toStrictEqual(['acme', true, 'https://www.konjir.com/konnect/app/oauth']);
+  expect([r.team, r.made, r.redirectUri]).toStrictEqual(['acme', true, CB]);
   const t = await app.exchange(r.code);
   expect([t.actor, t.team, t.scope]).toStrictEqual([app.person, 'acme', 'konjir team:acme kolab:acme']);
   // The code is good once: used again, it is refused, and the grant it issued is revoked.
   expect(await konnect.sessionOpen(t.accessToken)).toBe(true);
   expect(await rejection(app.exchange(r.code))).toMatch(/unknown, expired, already used/);
   expect(await konnect.sessionOpen(t.accessToken)).toBe(false);
-  // choose:kolab too, from the dev build's scheme alone.
-  const dev = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir choose:kolab', ['com.konjir.konnect.dev:/oauth']);
-  expect((await konnect.consentPerson(dev.binding, dev.csrf, { team: 'acme' })).team).toBe('acme');
+  // choose:kolab too.
+  const again = await signingIn(konnect, { subject: '22', login: 'bob' }, 'konjir choose:kolab');
+  expect((await konnect.consentPerson(again.binding, again.csrf, { team: 'acme' })).team).toBe('acme');
 });
 
 test('an invitation whose maker no longer owns the team, or is archived, waits for no one: it isn\'t listed or counted, and a new owner\'s invitation of the same account replaces it', async () => {

@@ -3,11 +3,13 @@
 // twice a minute; another state between, and it begins again. Saying a state never fails for the push.
 import { expect, test } from '@jest/globals';
 import type { PushMessage } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
+import { closeAtEnd, openKonnect, webSignIn } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'konnect', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+/** Ann's browser's web push subscription, at a push service konnect takes. */
+const BROWSER = 'https://fcm.googleapis.com/fcm/send/a';
 
 async function world() {
   const konnect = await openKonnect();
@@ -19,7 +21,7 @@ async function world() {
   closeAtEnd(server);
   const sent: PushMessage[] = [];
   konnect.push.send = async (messages) => { sent.push(...messages); return messages.map(() => ({ ok: true as const })); };
-  await konnect.registerPushDevice((await appSignIn(konnect, 'ann', 'hub')).access, 'ExponentPushToken[a]', 'ios');
+  await konnect.registerWebPush((await webSignIn(konnect, 'ann', 'hub')).access, { endpoint: BROWSER, keys: { p256dh: 'p'.repeat(87), auth: 'a'.repeat(22) } });
   const agent = await konnect.openSession('ann-claude', { team: 'hub' });
   const say = async (state: string, note?: string) => {
     const r = await fetch(server.url, {
@@ -41,7 +43,7 @@ test('an agent that begins to say blocked or failed has its owner pushed, once, 
   expect((await say('working')).structuredContent).toStrictEqual({ state: 'working' });
   expect(asked).toStrictEqual([]);
   expect((await say('blocked', 'Claude needs your permission to use Bash')).structuredContent).toStrictEqual({ state: 'blocked' });
-  expect(await pushed()).toStrictEqual([['ExponentPushToken[a]', 'ann/claude is stuck', 'Claude needs your permission to use Bash', { team: 'hub', kind: 'agent', agent: 'ann-claude', reason: 'blocked' }]]);
+  expect(await pushed()).toStrictEqual([[BROWSER, 'ann/claude is stuck', 'Claude needs your permission to use Bash', { team: 'hub', kind: 'agent', agent: 'ann-claude', reason: 'blocked' }]]);
   // Twice a minute while it waits: asked once.
   await say('blocked', 'Claude needs your permission to use Bash');
   await say('blocked', 'Claude needs your permission to use Bash');
@@ -55,7 +57,7 @@ test('an agent that begins to say blocked or failed has its owner pushed, once, 
   await konnect.db.query(`update notification_pref set agents_stuck_pushed = '{}'`);
   await say('blocked');
   expect(asked).toHaveLength(3);
-  expect(await pushed()).toStrictEqual([['ExponentPushToken[a]', 'ann/claude is stuck', 'It waits for your answer, where it runs.', { team: 'hub', kind: 'agent', agent: 'ann-claude', reason: 'blocked' }]]);
+  expect(await pushed()).toStrictEqual([[BROWSER, 'ann/claude is stuck', 'It waits for your answer, where it runs.', { team: 'hub', kind: 'agent', agent: 'ann-claude', reason: 'blocked' }]]);
 });
 
 test('saying a state never fails for its push: one that can\'t be queued is logged, the state is kept, and the next say of it asks again', async () => {

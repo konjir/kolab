@@ -466,7 +466,7 @@ export class AgentTools {
       const me = await this.konnect.agentStateSession(s);
       const was = this.states.saidBy(me.session);
       this.states.say(me.session, me.actor, me.team, state, note, runs);
-      // Stuck, as it begins and never at each repeat: its owner's phone is told, at most once an hour
+      // Stuck, as it begins and never at each repeat: its owner is pushed it, at most once an hour
       // an agent (Konnect.agentSaidStuck). Saying a state never fails for it.
       // A push that couldn't be queued is owed: the session's next say of the same state asks again.
       if (state !== 'blocked' && state !== 'failed') this.stuckOwed.delete(me.session);

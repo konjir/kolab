@@ -4,7 +4,7 @@
 // one, at the newest migration (PGlite, or Postgres with KONJIR_TEST_DATABASE_URL).
 import { expect, test } from '@jest/globals';
 import { Settings, type Konnect } from '@konjir/engine';
-import { appSignIn, openKonnect } from '@konjir/engine/testing';
+import { webSignIn, openKonnect } from '@konjir/engine/testing';
 import { LABEL_MAX, PinError, Pins, definePinSettings, labelOf, versionOf, type ConversationRef, type PinHost, type PinnedMessage } from '../src/index.js';
 
 const DAY = 86_400_000;
@@ -30,7 +30,7 @@ function hostOf(konnect: Konnect) {
 
 /**
  * Team hub, owned by ann, with bo, cy and ann's agent ann-rev; team other, zed's. Each a session
- * in its team, by name; ann and bo signed in as people are (appSignIn), so bo can delete his account.
+ * in its team, by name; ann and bo signed in as people are (webSignIn), so bo can delete his account.
  */
 async function setUp(o: { now?: () => number } = {}) {
   const konnect = await openKonnect();
@@ -44,8 +44,8 @@ async function setUp(o: { now?: () => number } = {}) {
   const keys = definePinSettings(settings);
   const { host, signals } = hostOf(konnect);
   const pins = new Pins({ db: konnect.db, host, settings: { registry: settings, keys }, now: o.now });
-  const ann = (await appSignIn(konnect, 'ann', 'hub')).access;
-  const bo = (await appSignIn(konnect, 'bo', 'hub')).access;
+  const ann = (await webSignIn(konnect, 'ann', 'hub')).access;
+  const bo = (await webSignIn(konnect, 'bo', 'hub')).access;
   const s = {
     ann, bo,
     cy: await konnect.openSession('cy', { team: 'hub' }),

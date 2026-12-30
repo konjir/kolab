@@ -129,7 +129,7 @@ const WEB_PUSH_TTL_S = 3600;
 const WEB_PUSH_TIMEOUT_MS = 5_000;
 
 /**
- * A PushSend for web push subscriptions (PushMessage.web): each message encrypted to its
+ * The server's PushSend, to web push subscriptions (PushMessage.web): each message encrypted to its
  * subscription and posted to its endpoint, all of a batch at once. A 2xx is sent; 404 or 410 means
  * the subscription is gone (`unregistered`, so konnect forgets it); any other refusal is an error
  * ticket, logged at warn. Unreachable, timed out, 429 or 5xx is worth trying again: the batch
@@ -143,7 +143,6 @@ export function webPushSender(opts: { vapid: VapidKeys; subject: string; fetch?:
     if (messages.length > PUSH_BATCH) throw new Error(`a web push batch is at most ${PUSH_BATCH}, not ${messages.length}`);
     let again = 0;
     const tickets = await Promise.all(messages.map(async (m): Promise<PushTicket> => {
-      if (!m.web) return { ok: false, unregistered: false, error: 'not a web push subscription' };
       const payload: WebPushPayload = { title: m.title, ...(m.body === undefined ? {} : { body: m.body }), badge: m.badge, data: m.data };
       let res: Response;
       try {
@@ -173,23 +172,5 @@ export function webPushSender(opts: { vapid: VapidKeys; subject: string; fetch?:
     }));
     if (again && again === messages.length) throw new Error(`the push service could not take ${again} web push(es) now; they are tried again`);
     return tickets;
-  };
-}
-
-/**
- * One PushSend for both kinds: each Expo push to `expo`, each web push (PushMessage.web) to `web`,
- * and their tickets back in the batch's order. A kind with no sender gets an error ticket.
- */
-export function pushSenders(expo: PushSend | null, web: PushSend | null): PushSend {
-  return async (messages) => {
-    const toWeb = messages.filter((m) => m.web);
-    const toExpo = messages.filter((m) => !m.web);
-    const off = (what: string) => (): PushTicket => ({ ok: false, unregistered: false, error: `${what} is off on this server` });
-    const [w, e] = await Promise.all([
-      toWeb.length ? (web ? web(toWeb) : toWeb.map(off('web push'))) : [],
-      toExpo.length ? (expo ? expo(toExpo) : toExpo.map(off('push to konnect\'s phone app'))) : [],
-    ]);
-    let wi = 0, ei = 0;
-    return messages.map((m) => (m.web ? w[wi++] : e[ei++]));
   };
 }

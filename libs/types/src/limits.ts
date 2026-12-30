@@ -156,11 +156,8 @@ export const SEARCH_SCAN_CAP = 5000;
  */
 export const SEARCH_SPLIT_ACTORS = 16;
 
-// ---- push notifications to konnect's phone app (migration 0058) ----
+// ---- push notifications (migrations 0058 and 0067) ----
 
-/** The platforms a device registers for push from (push_device_platform_check). */
-export const PUSH_PLATFORMS = ['ios', 'android'] as const;
-export type PushPlatform = typeof PUSH_PLATFORMS[number];
 /**
  * What a person is told of in a team (notification_pref_level_check): `all`, every direct message
  * and every message in a channel they follow or that mentions them; `mentions_and_dms`, only
@@ -169,9 +166,7 @@ export type PushPlatform = typeof PUSH_PLATFORMS[number];
 export const NOTIFICATION_LEVELS = ['all', 'mentions_and_dms', 'none'] as const;
 export type NotificationLevel = typeof NOTIFICATION_LEVELS[number];
 export const DEFAULT_NOTIFICATION_LEVEL: NotificationLevel = 'mentions_and_dms';
-/** An Expo push token, as Expo's SDK gives an app one (push_device_token_check). */
-export const EXPO_PUSH_TOKEN = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,200}\]$/;
-/** Devices one person keeps registered, across their teams: registering one more forgets the one least recently seen. */
+/** Browsers one person keeps subscribed to push, across their teams: one more forgets the one least recently seen. */
 export const MAX_PUSH_DEVICES = 10;
 /** How much of a message a push shows, in characters, when previews are on. */
 export const PUSH_PREVIEW_CHARS = 100;
@@ -188,7 +183,7 @@ export type AgentNotifyLevel = (typeof AGENT_NOTIFY_LEVELS)[number];
 export const DEFAULT_AGENT_NOTIFY: AgentNotifyLevel = 'stuck';
 /** The least time between two pushes saying one agent is stuck, to its owner, in seconds. */
 export const AGENT_STUCK_PUSH_EVERY_S = 3600;
-/** The most messages one request to Expo's push service carries, as Expo allows. */
+/** The most pushes a push job sends at a time, recording each batch sent before the next. */
 export const PUSH_BATCH = 100;
 /**
  * A lease's name (migration 0054): 1 to 200 letters, digits and `. _ / @ : -`, so a test database,

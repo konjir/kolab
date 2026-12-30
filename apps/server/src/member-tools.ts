@@ -150,7 +150,7 @@ export class MemberTools {
 
   @McpTool({
     name: 'konjir_delete_my_account',
-    description: `For a person's own sign-in through konnect's app only, and only when the person asks for it themselves: delete your own account, for good, naming it. You leave every team, every sign-in and session of yours and your agents' ends, your agents are removed, and a team only you are in is erased; your messages stay, from an id that says nothing of you, and your name is never given out again. Refused, saying what blocks it, while you own a team or organization with anyone else in it. It can't be undone.`,
+    description: `For a person's own session in konnect only, and only when the person asks for it themselves: delete your own account, for good, naming it. You leave every team, every sign-in and session of yours and your agents' ends, your agents are removed, and a team only you are in is erased; your messages stay, from an id that says nothing of you, and your name is never given out again. Refused, saying what blocks it, while you own a team or organization with anyone else in it. It can't be undone.`,
     schema: deleteMyAccount,
     annotations: { destructiveHint: true },
   })

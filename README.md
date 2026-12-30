@@ -81,9 +81,9 @@ A team updates its server, and nobody updates everyone's `konnect`: every publis
 What the server keeps for them, whatever else changes:
 
 - Every `konjir_*` tool name, the renamed ones under their old names as aliases (`konjir_leave_kolab`, `konjir_archive_kolab`, `konjir_erase_kolab` beside `konjir_leave_team`, `konjir_archive_team`, `konjir_erase_team`; `konjir_admin_add_kolab` and `konjir_admin_list_kolabs` beside `konjir_admin_add_team` and `konjir_admin_list_teams`), and a `kolab` argument accepted where `team` is now meant (`apps/server/src/older-names.ts`).
-- `kolab` beside `team` in every tool result and resource body that names a team (`withOlderNames`, `apps/server/src/results.ts`), and in an Expo push's data, for the releases and installed apps that read it.
-- The scope words `kolab:<name>` and `choose:kolab` (`choose:team` is read too), which published konnect and the channel bridge send, and `role:<role>` and `setup:<label>:<role>`, whose role is ignored since migration 0071 (`kolab:<name>` with `role:` and `agent:` locks the consent page to that agent and team, as `team:<name>` with `agent:` does). A granted scope names `kolab:<name>` beside `team:<name>`, which the installed app reads to learn its team.
-- A role, which migration 0071 removed, where older clients read it (`olderRole`, `apps/server/src/older-names.ts`): `role` in `konjir_whoami`, `konjir_list_my_teams`' teams, `konjir_switch_team`, `konjir_accept_invitation`, `konjir_make_team` and each agent `/oauth/setup` answers with, engineer for an agent and product for a person; and accepted, then ignored, where they send it: `role` to `konjir_admin_open_session`, `layers` to `konjir_admin_grant`, and a `role` field on the consent form.
+- `kolab` beside `team` in every tool result and resource body that names a team (`withOlderNames`, `apps/server/src/results.ts`), for the releases that read it.
+- The scope words `kolab:<name>` and `choose:kolab` (`choose:team` is read too), which published konnect and the channel bridge send, and `role:<role>` and `setup:<label>:<role>`, whose role is ignored since migration 0071 (`kolab:<name>` with `role:` and `agent:` locks the consent page to that agent and team, as `team:<name>` with `agent:` does). A granted scope names `kolab:<name>` beside `team:<name>`, for konnect releases already installed.
+- A role, which migration 0071 removed, where older clients read it (`olderRole`, `apps/server/src/older-names.ts`): `role` in `konjir_whoami`, `konjir_list_my_teams`' teams, `konjir_accept_invitation`, `konjir_make_team` and each agent `/oauth/setup` answers with, engineer for an agent and product for a person; and accepted, then ignored, where they send it: `role` to `konjir_admin_open_session`, `layers` to `konjir_admin_grant`, and a `role` field on the consent form.
 - The credentials folder `$XDG_CONFIG_HOME/konjir/` that `libs/login` keeps.
 - The words of the errors released konnect recognises: `is not a member of kolab`, `only the owner of kolab …`, and an ended or revoked session's 401 and `invalid_grant`.
 
@@ -148,7 +148,8 @@ Run anywhere else, the server needs:
 - **A build** of the server and konnect's app (`npx nx run-many -t build -p @konjir/server @konjir/browser-konnect`), run as `node apps/server/dist/main.js` with `KONJIR_PUBLIC_HOST`, `KONJIR_DATABASE_URL`, GitHub's `KONJIR_GITHUB_CLIENT_ID` and `KONJIR_GITHUB_CLIENT_SECRET`, and `KONJIR_ADMIN_TOKEN` (at least 32 characters, or `off`). `konnect-server --help` lists the rest.
 - **The bare public host on 443**, behind a TLS proxy to the server's port (7420 by default). The server's origin is `https://<public host>` with no port, and it issues tokens for `<origin>/mcp` alone.
 - **Web Push**, with the server's own VAPID keys: a pair it makes and keeps in its database, or `KONJIR_VAPID_PUBLIC_KEY` and `KONJIR_VAPID_PRIVATE_KEY` together (`KONJIR_WEB_PUSH=off` turns it off).
-- konnect's native app, whose code has left this repository but which installed phones still run, chooses the server on its sign-in screen (*7. Retire the native app* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)); its Expo push goes only through Konjir's own server (`KONJIR_EXPO_ACCESS_TOKEN`), so a self-hosted server never gets a phone's push token.
+
+No server answers konnect's native app any more. Its code left this repository earlier, and what the server kept for phones that still had it installed went on 2026-12-29 (*7. Retire the native app* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)): its sign-in's redirect addresses and page, `konjir_switch_team`, Expo push with `KONJIR_EXPO_ACCESS_TOKEN` and the device tools, and `KONJIR_APP_DEV_SCHEMES`. A server that still has either setting in its environment ignores it. The `push_device` table is still in the database, and nothing reads or writes it but an account's deletion, which takes its person's rows: a release can't drop a table the one before it reads (*Changing the schema*), so a later release drops it ([`docs/plans/konnect-drop-host-tables.md`](docs/plans/konnect-drop-host-tables.md)). The app on a phone is konnect in a browser, added to the Home Screen.
 
 ## Konjir's own production
 
@@ -224,7 +225,7 @@ Konjir has no marketing site at present, and nothing in this repository builds o
 
 konnect's guide was a page of the site and is kept, as [`docs/guide.md`](docs/guide.md).
 
-The server still accepts the address the site answered for the phone app's sign-in link (`APP_REDIRECT_URI`), until its support for installed phones is removed (the plan's step 7.3).
+The address the site answered for the phone app's sign-in link is no longer one the server knows: its support for installed phones was removed on 2026-12-29.
 
 ## Releasing konnect
 

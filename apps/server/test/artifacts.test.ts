@@ -1,15 +1,13 @@
 // Artifacts over MCP and HTTP (docs/plans/konnect-artifacts.md; apps/server/src/artifacts): the
 // konjir_*_artifact tools, uploads and downloads with their headers, the sandboxed frame, public
 // links, the person's cookie, and the installation's settings.
-import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from '@jest/globals';
 import type { Konnect } from '@konjir/engine';
 import { FolderStore } from '@konjir/artifacts';
-import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
-import { webMachine } from '@konjir/engine';
+import { closeAtEnd, openKonnect, webSignIn } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
@@ -173,9 +171,7 @@ test('the app uploads with the person\'s cookie from its own origin, the team by
   const { konnect } = await world();
   const { base } = await serve(konnect);
   // Ann's sign-in to konnect's app, as its callback leaves one: a grant of konjir-web, on a browser's machine.
-  const web = await appSignIn(konnect, 'ann', 'hub');
-  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
-  await konnect.db.query(`update session set machine_key = $2 where id = $1`, [web.session, webMachine(randomBytes(32).toString('base64url'))]);
+  const web = await webSignIn(konnect, 'ann', 'hub');
   const jar = `konjir_session=${encodeURIComponent(web.access)}`;
   const post = (origin: string, team = 'hub') => fetch(`${base}/api/teams/${team}/artifacts`, {
     method: 'POST', headers: { cookie: jar, origin, 'content-type': 'application/octet-stream', 'konnect-to': encodeURIComponent('#general'), 'konnect-title': 'Note', 'konnect-kind': 'markdown' }, body: 'hello',

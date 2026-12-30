@@ -271,63 +271,35 @@ test('a sign-in that leaves the team to the page is only for an app on the perso
   expect(admin.html).toContain('You are a Konjir admin: this app can run every admin verb as you.');
 });
 
-test('konnect\'s own app, every redirect URI on its schemes, may sign the person in on these pages too; a client mixing its scheme with any other redirect gets only Deny', async () => {
+test('these pages sign the person in only for a client on their own computer, every redirect URI loopback: one whose answer goes to the web, the address konnect\'s phone app once used among them, alone or beside loopback, gets only Deny', async () => {
   const konnect = await openKonnect();
   const { base, idp } = await serve(konnect);
-  const { inv } = await world(konnect);
+  await world(konnect);
+  // Where konnect's phone app got its answer, until the app went: an address on the web like any other now.
   const APP = 'https://www.konjir.com/konnect/app/oauth';
-  const app = await register(base, [APP, 'com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth']);
-  const exchange = async (code: string, redirect: string) => {
-    const r = await fetch(`${base}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: app, redirect_uri: redirect, code_verifier: VERIFIER }).toString() });
-    return { status: r.status, body: await r.json() as Record<string, string> };
-  };
 
-  // choose:kolab: the page, on "this device", may lead to the app's scheme. For a person with a team
-  // it is about who signed in alone (switch-team.test.ts), the invitation waiting taken in the app.
-  const p = await page(base, idp, app, 'konjir choose:kolab', BOB, APP);
-  expect(p.res.status).toBe(200);
-  expect(p.res.headers.get('content-security-policy')).toContain(`form-action 'self' https://www.konjir.com;`);
-  expect(p.html).toContain(`<strong>konnect</strong> on this device asks to work in konnect as you, <code>bob</code>, and gets its answer at <code>https://www.konjir.com</code>`);
-  expect(buttons(p.html)).toStrictEqual(['pick=continue', 'pick=other-account']);
-  expect(p.html).not.toContain(inv.id);
-  const done = await p.post({ pick: 'continue' });
-  expect(done.res.status).toBe(303);
-  expect(done.left!.toString()).toMatch(/^https:\/\/www\.konjir\.com\/konnect\/app\/oauth\?code=kjc_[^&]+&state=st&iss=/);
-  const code = done.left!.searchParams.get('code')!;
-  const t = await exchange(code, APP);
-  expect([t.status, t.body.scope]).toStrictEqual([200, 'konjir team:bobs kolab:bobs']);
-  expect((await konnect.sessionInfo(t.body.access_token)).actor).toBe('bob');
-  // Replayed, the code is refused, and the grant it opened revoked.
-  expect((await exchange(code, APP)).body.error).toBe('invalid_grant');
-  expect(await konnect.sessionOpen(t.body.access_token)).toBe(false);
-
-  // team:<name> intent:create, from the preview build's scheme: made, and signed in.
-  const PREVIEW = 'com.konjir.konnect.preview:/oauth';
-  const make = await page(base, idp, app, 'konjir team:acme intent:create', BOB, PREVIEW);
-  expect(make.res.headers.get('content-security-policy')).toContain(`form-action 'self' com.konjir.konnect.preview:;`);
-  expect(buttons(make.html)).toStrictEqual(['decision=allow', 'decision=deny']);
-  const made = await make.post({ decision: 'allow', shown: 'make' });
-  expect(made.left!.protocol).toBe('com.konjir.konnect.preview:');
-  expect((await exchange(made.left!.searchParams.get('code')!, PREVIEW)).body.scope).toBe('konjir team:acme kolab:acme');
-  // team:<name> intent:join, from the dev build's.
-  const DEV = 'com.konjir.konnect.dev:/oauth';
-  const join = await page(base, idp, app, 'konjir team:acme intent:join', BOB, DEV);
-  const joined = await join.post({ decision: 'allow', shown: 'member' });
-  expect((await exchange(joined.left!.searchParams.get('code')!, DEV)).body.scope).toBe('konjir team:acme kolab:acme');
-
-  // Its scheme beside anything else, https or loopback, is no app on the person's own device: only Deny, and Allow forced is refused.
-  for (const [other, redirect] of [['https://app.example/cb', APP], ['https://app.example/cb', 'https://app.example/cb'], [CB, APP], [CB, CB]]) {
-    const mixed = await register(base, [APP, other]);
+  // Whatever it registered, https alone or beside loopback, it is no app on the person's own computer: only Deny, and Allow forced is refused.
+  for (const [uris, redirect] of [[[APP], APP], [[APP, 'https://app.example/cb'], 'https://app.example/cb'], [[APP, CB], APP], [[APP, CB], CB]] as const) {
+    const client = await register(base, [...uris]);
     for (const scope of ['konjir choose:kolab', 'konjir team:mixed', 'konjir team:bobs intent:join', 'konjir team:mixed intent:create']) {
-      const m = await page(base, idp, mixed, scope, BOB, redirect);
-      expect([other, redirect, scope, buttons(m.html)]).toStrictEqual([other, redirect, scope, ['decision=deny']]);
-      expect(m.html).toContain('only for an app on your own computer or phone, such as konnect');
+      const m = await page(base, idp, client, scope, BOB, redirect);
+      expect([uris, redirect, scope, buttons(m.html)]).toStrictEqual([uris, redirect, scope, ['decision=deny']]);
+      expect(m.html).toContain('only for an app on your own computer, such as konnect');
       const forced = await m.post({ pick: 'team:bobs', decision: 'allow', shown: scope.includes('bobs') ? 'member' : 'make' });
       expect(forced.left!.searchParams.get('code')).toBeNull();
-      expect(forced.left!.searchParams.get('error_description')).toMatch(/^the sign-in can't be allowed: a sign-in that leaves its team to this page is only for an app on your own computer or phone/);
+      expect(forced.left!.searchParams.get('error_description')).toMatch(/^the sign-in can't be allowed: a sign-in that leaves its team to this page is only for an app on your own computer, such as konnect/);
     }
   }
   expect(await konnect.teamRow('mixed')).toBeUndefined();
+  // Nothing the phone app's own page offered is answered: on the chooser of a client that may sign in, Continue signs no one in.
+  const chooser = await page(base, idp, await register(base), 'konjir choose:team');
+  expect(buttons(chooser.html)).toEqual(expect.arrayContaining(['pick=team:bobs']));
+  expect((await chooser.post({ pick: 'continue' })).left?.searchParams.get('code') ?? null).toBeNull();
+  // An app's own scheme, as the phone app's development builds had, is refused at registration, whatever the server's settings.
+  for (const uri of ['com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth', 'com.konjir.konnect:/oauth']) {
+    const r = await fetch(`${base}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'konnect', redirect_uris: [uri] }) });
+    expect([uri, r.status, (await r.json() as { error: string }).error]).toStrictEqual([uri, 400, 'invalid_redirect_uri']);
+  }
 });
 
 test('GitHub\'s lookup asks GET /users/<login> as the OAuth app, for the account\'s numeric id and whether it is a person\'s; a 404 is no account, and nothing but a username reaches the path', async () => {

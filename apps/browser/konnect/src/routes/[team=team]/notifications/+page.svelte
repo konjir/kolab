@@ -81,7 +81,7 @@
   }
 
   // What this team pushes to the person (konnect keeps it, for every device of theirs). A konnect
-  // from before 2026-12-24 keeps it for an installed app's sign-in only, and then this part isn't shown.
+  // from before 2026-12-24 keeps it for its phone app's sign-in only, and then this part isn't shown.
   // What they are notified of each of their agents is chosen on that agent's page, as its own
   // setting; here each is a row saying the choice and leading there.
   const qc = useQueryClient();
