@@ -46,8 +46,6 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   konnect: Konnect;
   /** The one public hostname a TLS proxy serves it on (e.g. konnect.konjir.com). */
   publicHost?: string;
-  /** Hosts it answered on before (KONJIR_LEGACY_HOSTS, web/hosts.ts), which installed clients still call. */
-  legacyHosts?: string[];
   /** How often a web event stream checks its team's versions, in ms (3 s by default). */
   webVersionsPollMs?: number;
   /**
@@ -97,7 +95,7 @@ export class KonnectServerModule implements NestModule {
   }
 
   static register(options: KonnectServerModuleOptions): DynamicModule {
-    const { konnect, publicHost, legacyHosts = [], webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, pins: givenPins, origin = new Origin(), ...serverOptions } = options;
+    const { konnect, publicHost, webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, pins: givenPins, origin = new Origin(), ...serverOptions } = options;
     if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/konnect@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
@@ -128,10 +126,10 @@ export class KonnectServerModule implements NestModule {
           toolVisibility: 'authorized',
           exposeErrorMessages: false,
           // DNS-rebinding guard. Locally, a loopback host name on any port, whatever forwarding headers
-          // say, and no browser origin but our own; behind the TLS proxy, its host name, its legacy
-          // hosts (web/hosts.ts) or loopback, and no browser origin but its own: konnect's app's.
+          // say, and no browser origin but our own; behind the TLS proxy, its host name
+          // or loopback, and no browser origin but its own: konnect's app's.
           ...(publicHost
-            ? { allowedHosts: [publicHost, ...legacyHosts, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`] }
+            ? { allowedHosts: [publicHost, 'localhost', '127.0.0.1', '[::1]'], allowedOrigins: [`https://${publicHost}`] }
             : { trustForwardedHosts: false }),
         }),
       ],
@@ -139,7 +137,7 @@ export class KonnectServerModule implements NestModule {
       providers: [
         { provide: KONNECT, useValue: konnect },
         { provide: SERVER_OPTIONS, useValue: { ...serverOptions, handIssuedTokens } },
-        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, legacyHosts, trustProxy } },
+        { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, trustProxy } },
         { provide: PUSH_OPTIONS, useValue: push ?? { accessToken: null, preview: true } },
         {
           provide: WEB_OPTIONS,

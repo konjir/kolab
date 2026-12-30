@@ -18,15 +18,14 @@ const hostName = (host: string) => (host.startsWith('[') ? host.slice(0, host.in
 
 /**
  * The server's own origin as a request names it: its public host behind the TLS proxy, https, or
- * one of its legacy hosts (KONJIR_LEGACY_HOSTS, web/hosts.ts), which installed clients still call;
- * or a loopback address, http, port and all. The issuer, the endpoints and the MCP resource are
+ * a loopback address, http, port and all. The issuer, the endpoints and the MCP resource are
  * all on it. Any other Host is refused (undefined), as /mcp and /api refuse it (DNS rebinding).
  */
-export function originOf(req: Request, options: { publicHost?: string; legacyHosts?: readonly string[] }): string | undefined {
+export function originOf(req: Request, options: { publicHost?: string }): string | undefined {
   const host = req.headers.host ?? '';
   const name = hostName(host);
   const pub = options.publicHost?.toLowerCase();
-  if (pub && (name === pub || options.legacyHosts?.includes(name))) return `https://${name}`;
+  if (pub && name === pub) return `https://${name}`;
   if (LOOPBACK.has(name) && /^[A-Za-z0-9.:[\]-]+$/.test(host)) return `http://${host.toLowerCase()}`;
   return undefined;
 }
@@ -350,9 +349,7 @@ export class OAuthController {
       return refuse('PKCE is required, with an S256 code_challenge');
     }
     const resource = str('resource');
-    // A legacy host's resource too: an installed client that started there is sent here to sign in (web/hosts.ts).
-    const resources = [base, ...(this.options.publicHost ? (this.options.legacyHosts ?? []).map((h) => `https://${h}`) : [])].map((o) => `${o}/${MCP_ROUTE}`);
-    if (resource !== undefined && !client.web && !resources.includes(resource.replace(/\/$/, ''))) {
+    if (resource !== undefined && !client.web && resource.replace(/\/$/, '') !== `${base}/${MCP_ROUTE}`) {
       return refuse(`this authorization server issues tokens for ${base}/${MCP_ROUTE} only`);
     }
     if ((state?.length ?? 0) > 1000 || (str('scope')?.length ?? 0) > 1000) return refuse('state and scope are at most 1000 characters');
