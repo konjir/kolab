@@ -4,7 +4,7 @@
 // so what it costs is what finding the session costs a request.
 import { request } from 'node:http';
 import { expect, test } from '@jest/globals';
-import { appSignIn, closeAtEnd, openKonnect, statements } from '@konjir/engine/testing';
+import { closeAtEnd, openKonnect, statements, webSignIn } from '@konjir/engine/testing';
 import { ADMIN_DOER } from '@konjir/types';
 import { StubIdentity, startServer } from '../src/server.js';
 
@@ -68,11 +68,10 @@ async function serve() {
   const host = `localhost:${port}`;
   const origin = `http://localhost:${port}`;
   // Ann's sign-in to konnect in a browser, in hub: a grant of konjir-web, as its callback leaves one.
-  const web = await appSignIn(konnect, 'ann', 'hub');
-  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
+  const web = await webSignIn(konnect, 'ann', 'hub');
   const cookie = `konjir_session=${encodeURIComponent(web.access)}`;
   const bo = await konnect.openSession('bo', { team: 'hub', ...by });
-  const boSignedIn = (await appSignIn(konnect, 'bo', 'hub')).access;
+  const boSignedIn = (await webSignIn(konnect, 'bo', 'hub')).access;
   const agent = await konnect.openSession('bo-kj', { team: 'hub', ...by });
   for (let i = 1; i <= 3; i++) await konnect.sendChannelMessage(bo, 'general', `message ${i}`);
   await konnect.readChannel(agent, 'general');

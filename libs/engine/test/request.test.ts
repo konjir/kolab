@@ -4,7 +4,7 @@
 // found ended by the next lookup in it.
 import { expect, test } from '@jest/globals';
 import { sessionKey } from '@konjir/engine';
-import { appSignIn, openKonnect, people, rejection, statements, TEST_TEAM } from '@konjir/engine/testing';
+import { webSignIn, openKonnect, people, rejection, statements, TEST_TEAM } from '@konjir/engine/testing';
 
 test('a token looked up twice inside a request reads once; outside one, twice; two requests share nothing', async () => {
   const konnect = await openKonnect();
@@ -35,8 +35,8 @@ test('the one query: a person\'s session, an agent\'s, an admin\'s, a hand-issue
   await people(konnect, ['ann', 'bo']);
   await people(konnect, 'ann-kj', { owner: 'ann' });
   await konnect.makeAdmin('bo');
-  const ann = await appSignIn(konnect, 'ann', TEST_TEAM);
-  const bo = await appSignIn(konnect, 'bo', TEST_TEAM);
+  const ann = await webSignIn(konnect, 'ann', TEST_TEAM);
+  const bo = await webSignIn(konnect, 'bo', TEST_TEAM);
   const agent = await konnect.openSession('ann-kj', { team: TEST_TEAM });
   const handIssued = await konnect.openSession('bo', { team: TEST_TEAM });
   const live = async (token: string) => {
@@ -64,7 +64,7 @@ test('the one query: a person\'s session, an agent\'s, an admin\'s, a hand-issue
 test('a sealed refresh is cleared by its access token\'s use, once in a request; with none sealed, no update runs', async () => {
   const konnect = await openKonnect();
   await people(konnect, 'ann');
-  const ann = await appSignIn(konnect, 'ann', TEST_TEAM);
+  const ann = await webSignIn(konnect, 'ann', TEST_TEAM);
   const updates: string[] = [];
   const query = konnect.db.query.bind(konnect.db);
   konnect.db.query = (async (sql: string, params?: unknown[]) => {

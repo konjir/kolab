@@ -50,7 +50,7 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   identity?: IdentityProvider | IdentityProvider[];
   /** Whether the web interface still takes a pasted session token: by default, only when there is no identity provider. */
   webTokenSignIn?: boolean;
-  /** Push notifications to konnect's app (S4): off without an Expo access token. */
+  /** Push notifications to konnect in a browser (S4): off without web push's settings. */
   push?: PushOptions;
   /** As OAuthOptions.trustProxy (KONJIR_TRUST_PROXY). */
   trustProxy?: boolean;
@@ -129,7 +129,7 @@ export class KonnectServerModule implements NestModule {
         { provide: KONNECT, useValue: konnect },
         { provide: SERVER_OPTIONS, useValue: { ...serverOptions, handIssuedTokens } },
         { provide: OAUTH_OPTIONS, useValue: { identities, publicHost, trustProxy } },
-        { provide: PUSH_OPTIONS, useValue: push ?? { accessToken: null, preview: true } },
+        { provide: PUSH_OPTIONS, useValue: push ?? { preview: true } },
         {
           provide: WEB_OPTIONS,
           useValue: {

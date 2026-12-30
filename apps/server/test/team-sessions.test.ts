@@ -2,12 +2,10 @@
 // konnect's pages call /mcp with the person's web session cookie, naming the team each request
 // works in (the konjir-kolab header). konnect works there through a team session (Konnect.teamSession),
 // refuses a team the person isn't a member of (403, readable by the page), and signing out ends
-// them all. A bearer token (the CLI, an agent, an installed phone) is as before: the header is
-// never read with one.
+// them all. A bearer token (the CLI, an agent) is as before: the header is never read with one.
 import { request } from 'node:http';
 import { expect, test } from '@jest/globals';
-import { APP_WEB_REDIRECT_URI } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
+import { closeAtEnd, openKonnect, webSignIn } from '@konjir/engine/testing';
 import { ADMIN_DOER } from '@konjir/types';
 import { StubIdentity, startServer } from '../src/server.js';
 
@@ -50,8 +48,7 @@ async function serve() {
   const host = `localhost:${port}`;
   const origin = `http://localhost:${port}`;
   // Ann's sign-in to konnect's web pages, in hub: a grant of konjir-web, as its callback leaves one.
-  const web = await appSignIn(konnect, 'ann', 'hub');
-  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
+  const web = await webSignIn(konnect, 'ann', 'hub');
   const cookie = `konjir_session=${encodeURIComponent(web.access)}`;
   const tool = (name: string, headers: Record<string, string>) => send(port, 'POST', '/mcp', {
     host, origin, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
@@ -93,11 +90,10 @@ test('the header\'s old name, konjir-kolab, is read as konjir-team, which wins w
   expect(await where({ 'konjir-team': 'ops', 'konjir-kolab': 'hub' })).toBe('ops');
 });
 
-test('a bearer token is as before: the header isn\'t read, so an app\'s sign-in, an agent\'s and a hand-issued token work where their session is', async () => {
-  const { konnect, tool } = await serve();
-  const phone = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
+test('a bearer token is as before: the header isn\'t read, so a sign-in\'s token and a hand-issued one work where their session is, the web session\'s own sent as a bearer too', async () => {
+  const { konnect, tool, web } = await serve();
   const handIssued = await konnect.openSession('ann', { team: 'hub', ...by });
-  for (const token of [phone.access, handIssued]) {
+  for (const token of [web.access, handIssued]) {
     for (const team of ['ops', 'lab']) {
       const a = await tool('konjir_whoami', { authorization: `Bearer ${token}`, 'konjir-kolab': team });
       expect([a.status, result(a).team]).toStrictEqual([200, 'hub']);
@@ -129,4 +125,25 @@ test('konnect in a browser answers an invitation with the person\'s cookie: acce
   expect(result(await call('konjir_decline_invitation', { team: 'lab-2' }))).toStrictEqual({ declined: true });
   expect(await konnect.access('ann', 'lab')).toMatchObject({ level: 'read' });
   expect(await konnect.access('ann', 'lab-2')).toMatchObject({ level: null });
+});
+
+test('konnect in a browser makes a team and deletes the person\'s account with their cookie alone, through a team session (a team other than the one they signed in to); another origin\'s request with the cookie is refused', async () => {
+  const { konnect, port, host, origin, cookie } = await serve();
+  const call = (name: string, args: Record<string, string>, team: string) => send(port, 'POST', '/mcp', {
+    host, origin, cookie, 'konjir-team': team, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': name,
+  }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: META } }));
+  // From ops, a team session of the sign-in: the request names a team other than the one she signed in to.
+  expect(result(await call('konjir_make_team', { name: 'annex' }, 'ops'))).toMatchObject({ team: 'annex' });
+  expect(await konnect.access('ann', 'annex')).toMatchObject({ level: 'admin' });
+  // Another origin's page is not konnect's: the cookie alone does nothing there.
+  const elsewhere = await send(port, 'POST', '/mcp', {
+    host, origin: 'https://elsewhere.example', cookie, 'konjir-team': 'ops', 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_delete_my_account',
+  }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_delete_my_account', arguments: { account: 'ann' }, _meta: META } }));
+  expect(elsewhere.status).toBe(403);
+  expect((await call('konjir_whoami', {}, 'ops')).status).toBe(200);
+  // The account goes, from ops again; the cookie then opens nothing.
+  expect(result(await call('konjir_delete_my_account', { account: 'ann' }, 'ops'))).toMatchObject({ deleted: 'ann', left: ['ops'], erased: ['annex', 'hub'] });
+  for (const team of ['ops', 'hub']) expect([team, (await call('konjir_whoami', {}, team)).status]).toStrictEqual([team, 401]);
 });

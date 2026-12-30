@@ -1,15 +1,13 @@
 // Uploads over HTTP and MCP (docs/plans/konnect-uploads.md; apps/server/src/uploads): a file
 // uploaded pending, then sent with a message whose body links it; downloads with their headers;
 // who sees a pending one and a sent one; the person's cookie; the limits; the tool that reads one.
-import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from '@jest/globals';
 import type { Konnect } from '@konjir/engine';
 import { FolderStore } from '@konjir/blob-store';
-import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
-import { webMachine } from '@konjir/engine';
+import { closeAtEnd, openKonnect, webSignIn } from '@konjir/engine/testing';
 import { startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
@@ -194,9 +192,7 @@ test('an agent reads an upload by its link: a text file\'s text, another\'s deta
 test('the app uploads and sends with the person\'s cookie from its own origin, the team by its path; the cookie of artifacts\' routes and uploads\' stand apart', async () => {
   const { konnect } = await world();
   const { base } = await serve(konnect);
-  const web = await appSignIn(konnect, 'ann', 'hub');
-  await konnect.db.query(`update oauth_grant g set client_id = 'konjir-web' from session s where s.id = $1 and g.id = s.grant_id`, [web.session]);
-  await konnect.db.query(`update session set machine_key = $2 where id = $1`, [web.session, webMachine(randomBytes(32).toString('base64url'))]);
+  const web = await webSignIn(konnect, 'ann', 'hub');
   const jar = `konjir_session=${encodeURIComponent(web.access)}`;
   const post = (origin: string, team = 'hub') => fetch(`${base}/api/teams/${team}/uploads`, {
     method: 'POST', headers: { cookie: jar, origin, 'content-type': 'application/octet-stream', 'konnect-to': encodeURIComponent('#general'), 'konnect-file-name': 'a.txt' }, body: 'hello',

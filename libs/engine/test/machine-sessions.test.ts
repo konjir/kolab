@@ -5,7 +5,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@jest/globals';
 import { AGENT_MACHINE, Konnect, sessionKey, TOKEN_MACHINE, webMachine } from '../src/index.js';
-import { openKonnect, people, rejection, TEST_TEAM } from '../src/testing.js';
+import { openKonnect, people, rejection, TEST_TEAM, WEB_CLIENT } from '../src/testing.js';
 import { ADMIN_DOER } from '@konjir/types';
 
 const s256 = (v: string) => createHash('sha256').update(v).digest('base64url');
@@ -114,9 +114,8 @@ test('a person lists their own sessions and ends one; an agent does neither, and
   const ended = endedEvents(konnect);
   const cli = await signIn(konnect, 'alice');
   await konnect.db.query(`update oauth_client set name = 'konjir CLI' where id = $1`, [cli.client]);
-  const web = await signIn(konnect, 'alice', { machine: webMachine(randomBytes(32).toString('base64url')), place: 'Firefox on macOS' });
   // konnect's own web client is the browser's: its sessions say so.
-  await konnect.db.query(`update oauth_grant set client_id = 'konjir-web' where id = (select grant_id from session where id = $1)`, [web.session]);
+  const web = await signIn(konnect, 'alice', { client: WEB_CLIENT, machine: webMachine(randomBytes(32).toString('base64url')), place: 'Firefox on macOS' });
   const token = await konnect.openSession('alice');
   const bobs = await signIn(konnect, 'bob');
 

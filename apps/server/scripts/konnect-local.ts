@@ -116,7 +116,7 @@ if (process.env.KONJIR_E2E_SEED_FILE) writeFileSync(process.env.KONJIR_E2E_SEED_
 const server = await startServer({
   konnect, port, host: '127.0.0.1', adminToken: null, identity: stub,
   routes: (app) => app.use('/__test/statements', (_req: unknown, res: { json(b: unknown): void }) => res.json({ statements })),
-  push: { accessToken: null, preview: true, web: { vapid: null, subject: process.env.KONJIR_VAPID_SUBJECT ?? 'mailto:push-prototype@konjir.invalid', localEndpoints: true } },
+  push: { preview: true, web: { vapid: null, subject: process.env.KONJIR_VAPID_SUBJECT ?? 'mailto:push-prototype@konjir.invalid', localEndpoints: true } },
 });
 konnect.startWorker();
 // A table to try, by hand: posted as Bo does from the command line, over the server's own route.

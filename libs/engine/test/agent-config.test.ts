@@ -12,7 +12,7 @@ import {
   MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MAX_TEAM_GUIDANCE,
   MIN_SCHEDULE_EVERY_S,
 } from '@konjir/types';
-import { appSignIn, openKonnect, rejection, type TestKonnect } from '@konjir/engine/testing';
+import { webSignIn, openKonnect, rejection, type TestKonnect } from '@konjir/engine/testing';
 
 /**
  * Ann owns `hub`; Bo is its Admin; each has an agent there (ann-claude, ann-codex, bo-claude).
@@ -414,8 +414,8 @@ test('a person keeps one copy in each team: an agent in one team reads and write
   await k.grant('anns', 'bo', 'write');
   await k.grant('anns', 'bo-claude', 'write');
   await k.grant('bos', 'bo-claude', 'write');
-  const ann = await appSignIn(k, 'ann', 'anns');
-  const bo = await appSignIn(k, 'bo', 'anns');
+  const ann = await webSignIn(k, 'ann', 'anns');
+  const bo = await webSignIn(k, 'bo', 'anns');
   const agentThere = await k.openSession('bo-claude', { team: 'anns' });
   await k.setProfile(ann.access, 'writer', { instructions: 'Ann\'s.' });
   await k.setProfile(bo.access, '', { instructions: 'In anns, ask Ann first.' });
@@ -457,8 +457,8 @@ test('a person copies their instructions, or a profile with its schedules, from 
   await k.createTeam('elsewhere', { owner: 'ann' });
   await k.grant('anns', 'bo', 'write');
   await k.grant('anns', 'bo-claude', 'write');
-  const boThere = (await appSignIn(k, 'bo', 'bos')).access;
-  const boHere = (await appSignIn(k, 'bo', 'anns')).access;
+  const boThere = (await webSignIn(k, 'bo', 'bos')).access;
+  const boHere = (await webSignIn(k, 'bo', 'anns')).access;
   const agentHere = await k.openSession('bo-claude', { team: 'anns' });
   const beat = { name: 'beat', every: '30m', while_idle: true, words: 'Look around.' };
   await k.setProfile(boThere, '', { instructions: 'Be brief.' });
@@ -498,7 +498,7 @@ test('leaving a team keeps what a person keeps there for when they come back, an
   await k.createTeam('bos', { owner: 'bo' });
   await k.grant('bos', 'ann', 'write');
   for (const team of ['lab', 'bos']) await k.grant(team, 'ann-claude', 'write');
-  const inLab = await appSignIn(k, 'ann', 'lab');
+  const inLab = await webSignIn(k, 'ann', 'lab');
   const inBos = await k.openSession('ann', { team: 'bos' });
   const agentInBos = await k.openSession('ann-claude', { team: 'bos' });
   await k.writeNote(agentInBos, { name: 'bos-secret', summary: 'Something of bos', text: 't' });

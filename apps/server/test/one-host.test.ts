@@ -9,8 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@jest/globals';
-import { APP_WEB_REDIRECT_URI } from '@konjir/engine';
-import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
+import { closeAtEnd, openKonnect, webSignIn } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
 
 const PROTOCOL = '2026-07-28';
@@ -35,6 +34,8 @@ const whoami = (port: number, token: string, host: string, origin?: string) => s
   host, authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_whoami',
   ...(origin ? { origin } : {}),
 }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_whoami', arguments: {}, _meta: META } }));
+/** The CORS headers of an answer, each by its name. */
+const cors = (a: Answer) => Object.fromEntries(Object.entries(a.headers).filter(([k]) => k.startsWith('access-control-')));
 const preflight = (port: number, host: string, origin: string) => send(port, 'OPTIONS', '/mcp', { host, origin, 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization,content-type' });
 
 /** A build as SvelteKit's adapter-static writes one: index.html with its inline start script, hashed files, version.json. */
@@ -81,7 +82,7 @@ test('one host serves konnect\'s app at its root, and the server\'s own routes b
   expect((await send(port, 'GET', '/healthz', { host })).body).toBe('ok');
   const meta = await send(port, 'GET', '/.well-known/oauth-authorization-server', { host });
   expect([meta.status, JSON.parse(meta.body).issuer]).toStrictEqual([200, `http://${host}`]);
-  const { access } = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
+  const { access } = await webSignIn(konnect, 'ann', 'hub');
   const got = await whoami(port, access, host);
   expect([got.status, got.body.includes('ann')]).toStrictEqual([200, true]);
   // No other host's name reaches it.
@@ -90,6 +91,15 @@ test('one host serves konnect\'s app at its root, and the server\'s own routes b
   for (const other of ['https://konnect.konjir.com', `http://konnect.localhost:${port}`, 'null']) {
     expect([other, (await preflight(port, host, other)).headers['access-control-allow-origin']]).toStrictEqual([other, undefined]);
   }
+  // Nor on /api: another origin's request is refused, and its preflight gets no CORS header, the origins the old app's builds ran on among them.
+  for (const other of ['https://konnect.konjir.com', 'http://localhost:8081']) {
+    const r = await send(port, 'POST', '/api/session', { host, origin: other, 'content-type': 'application/json' }, JSON.stringify({ token: 'admin-token' }));
+    expect([other, r.status, cors(r)]).toStrictEqual([other, 403, {}]);
+    expect([other, cors(await send(port, 'OPTIONS', '/api/session', { host, origin: other, 'access-control-request-method': 'POST' }))]).toStrictEqual([other, {}]);
+  }
+  // Registering a client alone answers a page of any origin: the OAuth endpoints use no cookie.
+  const reg = await send(port, 'POST', '/oauth/register', { host, origin: 'https://app.example', 'content-type': 'application/json' }, JSON.stringify({ client_name: 'An app', redirect_uris: ['https://app.example/cb'] }));
+  expect([reg.status, reg.headers['access-control-allow-origin'], reg.headers['access-control-allow-credentials']]).toStrictEqual([201, '*', undefined]);
 });
 
 test('/mcp takes the person\'s web session cookie from the server\'s own origin, and from no other', async () => {
@@ -124,7 +134,7 @@ test('behind a TLS proxy the public host is the one host: its app, its metadata 
   expect([meta.issuer, meta.token_endpoint]).toStrictEqual([`https://${pub}`, `https://${pub}/oauth/token`]);
   // /mcp without a token: a challenge naming the public host's metadata.
   expect(String((await whoami(port, 'nope', pub)).headers['www-authenticate'])).toContain(`resource_metadata="https://${pub}/.well-known/oauth-protected-resource/mcp"`);
-  const { access } = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
+  const { access } = await webSignIn(konnect, 'ann', 'hub');
   const got = await whoami(port, access, pub);
   expect([got.status, got.body.includes('ann')]).toStrictEqual([200, true]);
   // A host it was never given, an older name of the deployment say, is refused, token or not.

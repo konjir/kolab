@@ -33,24 +33,10 @@ export { answersUri, uriOf } from './uris.js';
 export { log } from '@konjir/log';
 export { JsonNestLogger, serverErrors } from './json-logger.js';
 export { GitHubIdentity, StubIdentity, type IdentityProvider } from './oauth/identity.js';
-export { EXPO_PUSH_URL, expoSender, pushOptionsFromEnv } from './push.js';
+export { pushOptionsFromEnv } from './push.js';
 export type { PushOptions } from './tokens.js';
 
 export interface KonjirServer { url: string; konnect: Konnect; close(): Promise<void> }
-
-/**
- * KONJIR_APP_DEV_SCHEMES: `on` lets konnect's development builds sign in, by their schemes on a
- * phone and from Expo's web server on this machine (local-konnect),
- * `off` refuses them; unset leaves the server as it was opened (off, unless a test opened it on).
- * Anything else is refused, so a typo never turns them on in production.
- */
-export function appDevSchemesFromEnv(env: Record<string, string | undefined> = process.env): boolean | undefined {
-  const v = env.KONJIR_APP_DEV_SCHEMES?.trim().toLowerCase();
-  if (v === undefined || v === '') return undefined;
-  if (v === 'on') return true;
-  if (v === 'off') return false;
-  throw new Error('KONJIR_APP_DEV_SCHEMES is on or off');
-}
 
 /**
  * KONJIR_INITIAL_ADMIN: the GitHub username made a Konjir admin when it signs in while this server
@@ -115,17 +101,10 @@ export async function startServer(opts: {
   /** Where each MCP client that connects is logged (event mcp_client): `konnect-server` gives konnect's logger; none by default. */
   clientLog?: Logger;
   /**
-   * Push notifications to konnect's app (S4): by default from the environment (pushOptionsFromEnv:
-   * KONJIR_EXPO_ACCESS_TOKEN and KONJIR_PUSH_PREVIEW), off without a token. Tests give their own fetch.
+   * Push notifications to konnect in a browser (S4): by default from the environment
+   * (pushOptionsFromEnv: web push's settings and KONJIR_PUSH_PREVIEW). Tests give their own fetch.
    */
   push?: PushOptions;
-  /**
-   * Whether konnect's development builds' private-use schemes (APP_DEV_REDIRECT_URIS) are redirect
-   * URIs here, beside the app's https link, and its development build in a browser on this machine
-   * (APP_WEB_DEV_ORIGIN) may sign in and call /mcp: by default KONJIR_APP_DEV_SCHEMES=on, for
-   * local-konnect; never in production. A server given with them on keeps them unless this says false.
-   */
-  appDevSchemes?: boolean;
   /**
    * The GitHub username made a Konjir admin on signing in while konnect has none (KONJIR_INITIAL_ADMIN
    * by default, initialAdminFromEnv); null for none, whatever the environment says.
@@ -152,8 +131,6 @@ export async function startServer(opts: {
   if (initialAdmin) konnect.initialAdmin.login = initialAdmin;
   if (opts.teamsPerPerson !== undefined) konnect.ownTeams.max = opts.teamsPerPerson;
   if (opts.agentsPerPerson !== undefined) konnect.oauth.agentsPerPerson = opts.agentsPerPerson;
-  const devSchemes = opts.appDevSchemes ?? appDevSchemesFromEnv();
-  if (devSchemes !== undefined) konnect.appRedirects.devSchemes = devSchemes;
   if (opts.handIssuedTokenDays !== undefined) {
     if (!(Number.isFinite(opts.handIssuedTokenDays) && opts.handIssuedTokenDays > 0 && opts.handIssuedTokenDays <= 365)) {
       throw new Error(`a hand-issued token lasts more than 0 and at most 365 days, not ${opts.handIssuedTokenDays}`);
