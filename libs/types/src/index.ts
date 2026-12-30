@@ -132,7 +132,8 @@ export interface AccountDeletionBlocker {
 /**
  * What deleting one's account did (konjir_delete_my_account): the account deleted, the teams left
  * and erased (those they alone were in), how many of their agents went, sign-ins revoked, sessions
- * ended and, as `devices`, browsers' web push subscriptions forgotten.
+ * ended and, as `devices`, browsers' web push subscriptions forgotten (with any phone the retired
+ * app left in push_device).
  */
 export interface AccountDeleted { deleted: string; left: string[]; erased: string[]; agents: number; revoked: number; ended: number; devices: number }
 /**
@@ -214,7 +215,7 @@ export const AUDIT_ACTIONS = [
   // A team erased by its owner (migration 0056): this row, and its grants' grant.removed rows, still name it.
   'team.erased',
   // A person's phone unregistered from push by them (migration 0058): nothing writes it since konnect's phone app
-  // and its devices went (0083); the audit log's past rows keep it, so it stays readable.
+  // went (2026-12-29); the audit log's past rows keep it, so it stays readable.
   'push_device.unregistered',
   // A person deleted their own account (migration 0060): the event, never the person's data.
   'account.deleted',

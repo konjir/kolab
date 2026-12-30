@@ -111,7 +111,7 @@ test('redirect URIs: https, or http only on loopback (any port there); never ano
 });
 
 test('no app\'s own scheme is a redirect URI, the retired phone app\'s included; the https links it signed in through are https redirects like any other, never an app on the person\'s own device', async () => {
-  // The schemes of konnect's phone app's builds, which a server once took where it was set to (migration 0083 retired the app).
+  // The schemes of konnect's phone app's builds, which a server once took where it was set to (the app was retired on 2026-12-29).
   const schemes = ['com.konjir.konnect:/oauth', 'com.konjir.konnect.dev:/oauth', 'com.konjir.konnect.preview:/oauth'];
   for (const scheme of schemes) {
     expect([scheme, validRedirectUri(scheme), redirectUriMatches([scheme], scheme), onPersonsDevice([scheme])]).toStrictEqual([scheme, false, false, false]);

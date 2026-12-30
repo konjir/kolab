@@ -110,5 +110,5 @@ test('a role, which migration 0071 removed, is still said where older clients re
   const me = (await tool(mcp, agent.token as string, 'konjir_whoami')).ok!;
   expect(me).toMatchObject({ actor: 'ann-pm', team: 'hub', role: 'engineer' });
   expect(me).not.toHaveProperty('layer');
-  // The team tools the installed app reads it from say it too (switch-team.test.ts).
+  // The team tools say it too (my-teams.test.ts).
 });

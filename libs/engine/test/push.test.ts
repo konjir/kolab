@@ -4,8 +4,8 @@
 // naming the message alone when someone it reaches has a live subscription; the job, in the outbox's
 // push lane, reads the message again, decides who is pushed it under their prefs, and sends it through
 // the sender the server gives (web push, mocked here), forgetting subscriptions their push service
-// says are gone and retrying with its own backoff. (konnect's phone app and its devices went with
-// migration 0083.)
+// says are gone and retrying with its own backoff. (konnect's phone app and its Expo push went on
+// 2026-12-29.)
 import { expect, test } from '@jest/globals';
 import { MAX_PUSH_DEVICES, PUSH_BATCH, UNREAD_COUNT_CEILING, type SentMessage } from '@konjir/types';
 import { PUSH_MAX_AGE_S, wantsPush, type PushMessage, type PushTicket } from '@konjir/engine';

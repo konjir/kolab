@@ -95,7 +95,9 @@ test('a person deletes their account: they leave every team, a team only they we
   // Each has another sign-in too, from a client that registered itself (as konnect's CLI does).
   const boCli = await cliSignIn(k, 'bo', 'anns');
   const annCli = await cliSignIn(k, 'ann', 'anns');
-  expect(await k.deleteOwnAccount(bo.access, 'bo')).toStrictEqual({ deleted: 'bo', left: ['anns'], erased: ['bos'], agents: 1, revoked: 2, ended: 3, devices: 1 });
+  // A phone konnect's retired app left of each of them: nothing registers one now, but the table is there until a later release drops it.
+  for (const p of ['bo', 'ann']) await k.db.query(`insert into push_device(token, actor_id, platform) values ($1, $2, 'ios')`, [`ExponentPushToken[${p}-phone]`, p]);
+  expect(await k.deleteOwnAccount(bo.access, 'bo')).toStrictEqual({ deleted: 'bo', left: ['anns'], erased: ['bos'], agents: 1, revoked: 2, ended: 3, devices: 2 });
 
   // Every session of theirs and their agent's ended, and was told; none answers now.
   expect(ended).toEqual(expect.arrayContaining([bo.session, boCli.session, sessionKey(agent)]));
@@ -114,6 +116,7 @@ test('a person deletes their account: they leave every team, a team only they we
   expect([await k.sessionOpen(ann.access), await k.sessionOpen(annCli.access)]).toStrictEqual([true, true]);
   // Push subscriptions, grants, the identity: none left. The team only Bo was in is gone.
   expect(await count(k, `web_push_subscription`)).toBe(0);
+  expect((await k.db.query(`select actor_id from push_device`)).rows).toStrictEqual([{ actor_id: 'ann' }]);
   expect(await count(k, `team_grant where user_id = $1 or agent_id like $2`, [gone, `${gone}-%`])).toBe(0);
   expect(await count(k, `identity where actor_id = $1 or subject = '22'`, [gone])).toBe(0);
   expect(await count(k, `team where id = 'bos'`)).toBe(0);
@@ -145,7 +148,7 @@ test('a person deletes their account: they leave every team, a team only they we
   // The audit log records the event, with counts, never the person's data; every row of it that
   // named Bo names the new id now.
   const audited = (await k.auditLog({ subject: gone })).find((e) => e.action === 'account.deleted')!;
-  expect(audited).toMatchObject({ action: 'account.deleted', team: null, subject: gone, by: gone, detail: { left: 1, erased: 1, agents: 1, revoked: 2, ended: 3, devices: 1 } });
+  expect(audited).toMatchObject({ action: 'account.deleted', team: null, subject: gone, by: gone, detail: { left: 1, erased: 1, agents: 1, revoked: 2, ended: 3, devices: 2 } });
   expect(Object.keys(audited.detail!).sort()).toStrictEqual(['agents', 'devices', 'ended', 'erased', 'left', 'revoked']);
   expect(JSON.stringify(audited)).not.toMatch(/github|"bo"/);
   expect(await k.auditLog({ subject: 'bo' })).toStrictEqual([]);

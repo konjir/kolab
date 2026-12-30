@@ -149,7 +149,7 @@ Run anywhere else, the server needs:
 - **The bare public host on 443**, behind a TLS proxy to the server's port (7420 by default). The server's origin is `https://<public host>` with no port, and it issues tokens for `<origin>/mcp` alone.
 - **Web Push**, with the server's own VAPID keys: a pair it makes and keeps in its database, or `KONJIR_VAPID_PUBLIC_KEY` and `KONJIR_VAPID_PRIVATE_KEY` together (`KONJIR_WEB_PUSH=off` turns it off).
 
-No server answers konnect's native app any more. Its code left this repository earlier, and what the server kept for phones that still had it installed went on 2026-12-29 (migration 0083; *7. Retire the native app* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)): its sign-in's redirect addresses and page, `konjir_switch_team`, Expo push with `KONJIR_EXPO_ACCESS_TOKEN` and the device tools, the `push_device` table, and `KONJIR_APP_DEV_SCHEMES`. A server that still has either setting in its environment ignores it. The app on a phone is konnect in a browser, added to the Home Screen.
+No server answers konnect's native app any more. Its code left this repository earlier, and what the server kept for phones that still had it installed went on 2026-12-29 (*7. Retire the native app* in [`docs/plans/konnect-pwa-self-hosting.md`](docs/plans/konnect-pwa-self-hosting.md)): its sign-in's redirect addresses and page, `konjir_switch_team`, Expo push with `KONJIR_EXPO_ACCESS_TOKEN` and the device tools, and `KONJIR_APP_DEV_SCHEMES`. A server that still has either setting in its environment ignores it. The `push_device` table is still in the database, and nothing reads or writes it but an account's deletion, which takes its person's rows: a release can't drop a table the one before it reads (*Changing the schema*), so a later release drops it ([`docs/plans/konnect-drop-host-tables.md`](docs/plans/konnect-drop-host-tables.md)). The app on a phone is konnect in a browser, added to the Home Screen.
 
 ## Konjir's own production
 
@@ -225,7 +225,7 @@ Konjir has no marketing site at present, and nothing in this repository builds o
 
 konnect's guide was a page of the site and is kept, as [`docs/guide.md`](docs/guide.md).
 
-The address the site answered for the phone app's sign-in link is no longer one the server knows: its support for installed phones was removed on 2026-12-29 (migration 0083).
+The address the site answered for the phone app's sign-in link is no longer one the server knows: its support for installed phones was removed on 2026-12-29.
 
 ## Releasing konnect
 

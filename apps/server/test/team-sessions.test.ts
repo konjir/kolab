@@ -126,3 +126,24 @@ test('konnect in a browser answers an invitation with the person\'s cookie: acce
   expect(await konnect.access('ann', 'lab')).toMatchObject({ level: 'read' });
   expect(await konnect.access('ann', 'lab-2')).toMatchObject({ level: null });
 });
+
+test('konnect in a browser makes a team and deletes the person\'s account with their cookie, from whichever team the request names: no token of theirs is held by any script', async () => {
+  const { konnect, port, host, origin, cookie } = await serve();
+  const call = (name: string, args: Record<string, string>, team: string) => send(port, 'POST', '/mcp', {
+    host, origin, cookie, 'konjir-team': team, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': name,
+  }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: META } }));
+  // From ops, a team session of the sign-in: the request names a team other than the one she signed in to.
+  expect(result(await call('konjir_make_team', { name: 'annex' }, 'ops'))).toMatchObject({ team: 'annex' });
+  expect(await konnect.access('ann', 'annex')).toMatchObject({ level: 'admin' });
+  // Another origin's page is not konnect's: the cookie alone does nothing there.
+  const elsewhere = await send(port, 'POST', '/mcp', {
+    host, origin: 'https://elsewhere.example', cookie, 'konjir-team': 'ops', 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_delete_my_account',
+  }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_delete_my_account', arguments: { account: 'ann' }, _meta: META } }));
+  expect(elsewhere.status).not.toBe(200);
+  expect((await call('konjir_whoami', {}, 'ops')).status).toBe(200);
+  // The account goes, from ops again; the cookie then opens nothing.
+  expect(result(await call('konjir_delete_my_account', { account: 'ann' }, 'ops'))).toMatchObject({ deleted: 'ann', left: ['ops'], erased: ['annex', 'hub'] });
+  for (const team of ['ops', 'hub']) expect([team, (await call('konjir_whoami', {}, team)).status]).toStrictEqual([team, 401]);
+});

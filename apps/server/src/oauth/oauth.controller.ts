@@ -592,7 +592,7 @@ export class OAuthController {
    * shows the page again), or `decision` allow with the page's `shown` on the team page; anything
    * else denies it, and a sign-in that can't be allowed tells the app why.
    */
-  private async personConsented(res: Response, base: string, str: (k: string) => string, s: { id: string; binding: string; csrf: string; person: string; scope: string | null; clientId: string; provider: string }) {
+  private async personConsented(res: Response, base: string, str: (k: string) => string, s: { id: string; binding: string; csrf: string; person: string; scope: string | null; clientId: string }) {
     const { id, binding, csrf, person } = s;
     const check = await this.personCheck(person, s.scope, await this.client(s.clientId, ''));
     const pick = str('pick');
@@ -655,7 +655,7 @@ export class OAuthController {
     const setup = pending.clientId !== WEB_CLIENT && !!setupScope(pending.scope);
     // A sign-in that leaves its team to its own page answers there, and nowhere else.
     if (!setup && pending.clientId !== WEB_CLIENT && personScope(pending.scope)) {
-      return this.personConsented(res, base, str, { id, binding, csrf, person: pending.person, scope: pending.scope, clientId: pending.clientId, provider: pending.provider });
+      return this.personConsented(res, base, str, { id, binding, csrf, person: pending.person, scope: pending.scope, clientId: pending.clientId });
     }
     // konnect's own web sign-in: an invitation waiting for the account, accepted (joined, and the
     // session opened there, in one transaction) or declined (the page shown again without it).

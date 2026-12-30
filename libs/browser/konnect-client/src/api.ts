@@ -141,7 +141,7 @@ export const konnectApi = (client: ToolCaller) => ({
   /** Hides the person's conversation with an agent up to now, for them; `agentToo`, for their own agent too. */
   clearConversation: (other: string, agentToo = false) =>
     call<{ with: string; cleared: ClearMark | null; agent_too: boolean }>(client, 'konjir_clear_conversation', { with: other, ...(agentToo ? { agent_too: true } : {}) }),
-  /** What this team pushes to the person (konnect's own sign-ins only, in a browser or an installed app: another is refused). */
+  /** What this team pushes to the person (konnect's own sign-in only, in a browser: another is refused). */
   notificationPrefs: () => call<NotificationPrefs>(client, 'konjir_get_notification_prefs'),
   /** Each choice left out stays as it was. `agents`: what the person is pushed of each of their own agents here, by name; those left out keep theirs. */
   setNotificationPrefs: (p: { level?: NotificationPrefs['level']; muted_channels?: string[]; hide_preview?: boolean; agents?: NotificationPrefs['agents'] }) => call<NotificationPrefs>(client, 'konjir_set_notification_prefs', p),

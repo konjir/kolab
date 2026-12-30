@@ -321,8 +321,8 @@ export interface SetupResult {
 
 /**
  * The scope a grant carries: Konjir's, with the team its session works in, and, for an agent's,
- * the agent. `kolab:<team>` beside `team:<team>` is the older name, which konnect's installed app
- * reads to learn where a refreshed sign-in works.
+ * the agent. `kolab:<team>` beside `team:<team>` is the older name, which konnect releases
+ * already installed read.
  */
 export const grantedScope = (team: string, agent?: string) => `konjir team:${team} kolab:${team}${agent ? ` agent:${agent}` : ''}`;
 
@@ -3894,7 +3894,7 @@ export class Konnect {
       // an organization archived below archives its teams, and nothing is deleted from those.
       await tx.query(`delete from agent_question where owner = $1 and not kj_team_archived(team_id)`, [me]);
 
-      // Every sign-in revoked first, so no app's sign-in moves to another team as teams go below.
+      // Every sign-in revoked first, so none is live as teams go below.
       const grants = (await tx.query<{ id: string }>(
         `update oauth_grant set revoked_at = now(), revoked_by = $2
           where revoked_at is null and (person_id = $1 or actor_id = any($3::text[])) returning id`, [me, me, mine])).rows.map((x) => x.id);
@@ -3943,7 +3943,11 @@ export class Konnect {
       }
 
       // Push, setups, rate counts, and an app's registration (an OAuth client) only they ever used.
-      const devices = (await tx.query(`delete from web_push_subscription where actor_id = $1 returning endpoint`, [me])).rows.length;
+      // push_device held the phones of konnect's retired app. Nothing else reads or writes it now, and it
+      // stays until a later release drops it (docs/plans/konnect-drop-host-tables.md), since the release
+      // before this one reads it on every send; a person's rows there go with their account all the same.
+      const devices = (await tx.query(`delete from push_device where actor_id = $1 returning token`, [me])).rows.length
+        + (await tx.query(`delete from web_push_subscription where actor_id = $1 returning endpoint`, [me])).rows.length;
       // Their instructions, profiles and memory (0062), each with its history.
       await tx.query(`delete from agent_note where owner = $1`, [me]);
       await tx.query(`delete from agent_profile where owner = $1`, [me]);
@@ -4274,11 +4278,11 @@ export class Konnect {
    * (teamSession) is that grant's too. With `lock`, the session's row is locked. Refused otherwise,
    * with what the caller `does` and is `doing`, and what to do `instead`: an agent's session, a
    * hand-issued one, one whose grant was revoked or lapsed, and any other client's sign-in.
-   * konnect's phone app's sign-in, the other this once took, went with the app (migration 0083).
+   * konnect's phone app's sign-in, the other this once took, went with the app (2026-12-29).
    */
   private async appSession(q: Q, sessionId: string, say: { does: string; doing: string; instead: string }, lock = false) {
-    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; machine_key: string; place: string | null; client_id: string | null; grant_live: boolean | null }>(
-      `select s.id, s.actor_id, a.kind, s.team_id, s.grant_id, s.machine_key, s.place, g.client_id,
+    const s = (await q.query<{ id: string; actor_id: string; kind: ActorKind; team_id: string; grant_id: string | null; client_id: string | null; grant_live: boolean | null }>(
+      `select s.id, s.actor_id, a.kind, s.team_id, s.grant_id, g.client_id,
               (g.revoked_at is null and g.expires_at > now()) as grant_live
          from session s join actor a on a.id = s.actor_id
          left join oauth_grant g on g.id = s.grant_id
@@ -7444,8 +7448,8 @@ export class Konnect {
    * given, a level (NOTIFICATION_LEVELS); when given, the channels they mute, by name, which
    * replace the ones muted before; and when given, hide_preview, whether their pushes carry none of
    * a message's words. Left out, each stays as it was (mentions and direct messages, no muted
-   * channel, previews shown, at first). It is for konnect's own sign-ins: its app in a browser (its
-   * client konjir-web, the same on every deployment) and an installed app's. A muted
+   * channel, previews shown, at first). It is for konnect's own sign-in: its app in a browser (its
+   * client konjir-web, the same on every deployment). A muted
    * channel pushes nothing, a mention there included. Every name must be a channel of the team.
    * `agents`, when given, sets for each of their own agents it names (`<label>`, `<you>/<label>` or
    * its name) what they are pushed of it (AGENT_NOTIFY_LEVELS); the agents it leaves out keep theirs.
@@ -7500,7 +7504,7 @@ export class Konnect {
     });
   }
 
-  /** What the session's person is pushed of in its team (konjir_get_notification_prefs): mentions_and_dms and no muted channel until they choose. For konnect's own sign-ins, in a browser or an installed app, as setting it is. */
+  /** What the session's person is pushed of in its team (konjir_get_notification_prefs): mentions_and_dms and no muted channel until they choose. For konnect's own sign-in, in a browser, as setting it is. */
   async notificationPrefs(sessionId: string): Promise<NotificationPrefs> {
     const s = await this.session(sessionId);
     this.personsOwn(s, 'has notification prefs');

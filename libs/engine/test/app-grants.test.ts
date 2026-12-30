@@ -1,7 +1,7 @@
 // A sign-in whose person can no longer work in its team (removed, left, their access gone, the team
 // erased or archived): its session there ends and is told, and nothing opens anywhere else, for
 // konnect's own sign-in in a browser as for any other client's. (konnect's phone app's sign-in once
-// moved to another of the person's teams; that went with the app, migration 0083.) A refresh that
+// moved to another of the person's teams; that went with the app on 2026-12-29.) A refresh that
 // finds the access gone ends the session and is refused. A sign-out and a refresh take the access
 // lock first, so on Postgres they never deadlock on the grant's and its session's rows.
 import { createHash, randomBytes } from 'node:crypto';

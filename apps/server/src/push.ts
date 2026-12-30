@@ -84,7 +84,7 @@ export class PushNotifications implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (!web || !this.vapid) {
-      this.options.log?.info('push notifications are off: web push is off (KONJIR_WEB_PUSH)', { event: 'push_off' });
+      this.options.log?.info(this.options.web ? 'push notifications are off: web push could not start' : 'push notifications are off: web push is off (KONJIR_WEB_PUSH)', { event: 'push_off' });
       return;
     }
     this.sender = webPushSender({ vapid: this.vapid, subject: web.subject ?? 'https://localhost', fetch: web.fetch });
