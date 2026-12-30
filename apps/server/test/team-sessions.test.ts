@@ -127,7 +127,7 @@ test('konnect in a browser answers an invitation with the person\'s cookie: acce
   expect(await konnect.access('ann', 'lab-2')).toMatchObject({ level: null });
 });
 
-test('konnect in a browser makes a team and deletes the person\'s account with their cookie, from whichever team the request names: no token of theirs is held by any script', async () => {
+test('konnect in a browser makes a team and deletes the person\'s account with their cookie alone, through a team session (a team other than the one they signed in to); another origin\'s request with the cookie is refused', async () => {
   const { konnect, port, host, origin, cookie } = await serve();
   const call = (name: string, args: Record<string, string>, team: string) => send(port, 'POST', '/mcp', {
     host, origin, cookie, 'konjir-team': team, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
@@ -141,7 +141,7 @@ test('konnect in a browser makes a team and deletes the person\'s account with t
     host, origin: 'https://elsewhere.example', cookie, 'konjir-team': 'ops', 'content-type': 'application/json', accept: 'application/json, text/event-stream',
     'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': 'konjir_delete_my_account',
   }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'konjir_delete_my_account', arguments: { account: 'ann' }, _meta: META } }));
-  expect(elsewhere.status).not.toBe(200);
+  expect(elsewhere.status).toBe(403);
   expect((await call('konjir_whoami', {}, 'ops')).status).toBe(200);
   // The account goes, from ops again; the cookie then opens nothing.
   expect(result(await call('konjir_delete_my_account', { account: 'ann' }, 'ops'))).toMatchObject({ deleted: 'ann', left: ['ops'], erased: ['annex', 'hub'] });
