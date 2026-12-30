@@ -43,11 +43,12 @@ export function followTappedPushes(): () => void {
  * next person to sign in here starts with none. Best effort, and never long: a push service that
  * doesn't answer (the iOS simulator's) holds up nobody's sign-out.
  */
-export async function dropPush(api: () => Promise<KonnectApi>): Promise<void> {
+export async function dropPush(api?: () => Promise<KonnectApi>): Promise<void> {
   const drop = async () => {
     const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription();
     if (!sub) return;
-    await (await api()).unregisterWebPush(sub.endpoint).catch(() => undefined);
+    // Without `api`, konnect has forgotten it already (the person's account is deleted): only the browser drops it.
+    if (api) await (await api()).unregisterWebPush(sub.endpoint).catch(() => undefined);
     await sub.unsubscribe();
   };
   await Promise.race([drop().catch(() => undefined), new Promise((r) => setTimeout(r, 3_000))]);

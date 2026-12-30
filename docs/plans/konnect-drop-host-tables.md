@@ -20,7 +20,7 @@ Also left, since 2026-12-29, when the server's support for konnect's retired pho
 
 ## Before it
 
-1. The release with pull request 277 is deployed and works, so that no running server writes these tables. For `push_device`, the stack must already run a release that carries pull request 293 (the first after `release-2026-12-29.18`): an older server reads the table in every send, so a stack updated straight from one to this release fails its sends until the old task drains.
+1. The release with pull request 277 is deployed and works, so that no running server writes these tables. For `push_device`, the stack must already run a release that carries pull request 294 (the first after `release-2026-12-29.18`): an older server reads the table in every send, so a stack updated straight from one to this release fails its sends until the old task drains.
 2. Look at how many rows production has, reading counts only, and tell Lee. Not checked as of 2026-12-24. If there are recent rows, someone used the feature: ask Lee before going on. (Konjir's own database was deleted on 2026-12-28, so this and the next step are now for whichever stack's database the release reaches: ask Lee which.)
 3. Take a database snapshot, as `deploy/aws/README.md` (*Updating*) says how. Lee asked for one here: the earlier permission to release without a snapshot doesn't cover this. A dropped table comes back only from it.
 

@@ -26,7 +26,7 @@ export class TeamTools {
 
   @McpTool({
     name: 'konjir_list_my_teams',
-    description: `For a person's own session in konnect only: every team you are a member of, each with whether you own it, whether this session works there (current), your unread and mentions there, and badge, what it adds to your app's badge; and the invitations waiting for you, which you accept or decline on konnect's sign-in page.`,
+    description: `For a person's own session in konnect only: every team you are a member of, each with whether you own it, whether this session works there (current), your unread and mentions there, and badge, what it adds to your app's badge; the invitations waiting for you, which you accept or decline on konnect's sign-in page; and makes_teams, whether you may make a team here (konjir_make_team).`,
     schema: listMyTeams,
     annotations: { readOnlyHint: true },
   })

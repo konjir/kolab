@@ -96,8 +96,12 @@ export interface MyTeam {
 }
 /** An invitation waiting for the person, as konjir_list_my_teams lists it: accepted or declined on konnect's sign-in page. */
 export interface MyInvitation { team: string; invited_by: string; invited_at: string }
-/** What konjir_list_my_teams returns. */
-export interface MyTeams { teams: MyTeam[]; invitations: MyInvitation[] }
+/**
+ * What konjir_list_my_teams returns. `makes_teams`: whether the person may make a team here
+ * (konjir_make_team), so konnect's app offers New team only to someone it wouldn't refuse for who
+ * they are; a server from before 2026-12-30 doesn't say, and the app then offers none.
+ */
+export interface MyTeams { teams: MyTeam[]; invitations: MyInvitation[]; makes_teams?: boolean }
 /** The team a person's own verb acted on (konjir_accept_invitation, konjir_make_team): the one joined or made. */
 export interface TeamSwitched { team: string }
 /**
