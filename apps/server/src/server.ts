@@ -13,11 +13,9 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { KonnectServerModule } from './konnect-server.module.js';
 import type { IdentityProvider } from './oauth/identity.js';
 import { defaultAppRoot, webApp } from './web/static.js';
-import { legacyHosts, legacyHostsFromEnv } from './web/hosts.js';
 import { mcpCookieAuth, mcpTeamRefused } from './web/mcp-cookie.js';
 import { WebPeople, WebRefresher } from './web/auth.js';
 import { WEB_OPTIONS, type WebOptions } from './tokens.js';
-export { legacyHostsFromEnv } from './web/hosts.js';
 import { pushOptionsFromEnv } from './push.js';
 import type { PushOptions } from './tokens.js';
 import type { ArtifactStore } from '@konjir/artifacts';
@@ -91,13 +89,6 @@ export async function startServer(opts: {
   databasePassword?: () => Promise<string>;
   /** The one public hostname a TLS proxy serves it on (e.g. konnect.konjir.com). Accepted alongside localhost. */
   publicHost?: string;
-  /**
-   * Hosts it answered on before (KONJIR_LEGACY_HOSTS by default, legacyHostsFromEnv; production's
-   * kolab.konjir.com), which installed clients still call: /mcp and the OAuth endpoints a client
-   * calls answer there, and everything else is sent to the public host (web/hosts.ts). Only with a
-   * public host.
-   */
-  legacyHosts?: string[];
   /** konnect's app to serve at the root: apps/browser/konnect's dist/ by default; null for none. */
   webRoot?: string | null;
   /** How often a web event stream checks its team's versions, in ms (3 s by default). */
@@ -152,7 +143,7 @@ export async function startServer(opts: {
    */
   artifactStore?: ArtifactStore | null;
   /**
-   * Routes of the caller's own, mounted before any of the server's but the legacy hosts': for a
+   * Routes of the caller's own, mounted before any of the server's: for a
    * local server's tests alone (scripts/konnect-local.ts), never production's.
    */
   routes?: (app: NestExpressApplication) => void;
@@ -172,9 +163,6 @@ export async function startServer(opts: {
     }
     konnect.sessions.handIssuedTtlS = Math.max(1, Math.round(opts.handIssuedTokenDays * 86_400));
   }
-  const legacy = opts.legacyHosts ?? legacyHostsFromEnv();
-  if (legacy.length && !opts.publicHost) throw new Error('KONJIR_LEGACY_HOSTS is for a server on a public host (KONJIR_PUBLIC_HOST), whose old hosts installed clients still call');
-  if (opts.publicHost && legacy.includes(opts.publicHost.toLowerCase())) throw new Error(`KONJIR_LEGACY_HOSTS names the public host itself, ${opts.publicHost}`);
   const push = opts.push ?? { ...pushOptionsFromEnv(), ...(opts.clientLog ? { log } : {}) };
   // Web push's VAPID subject, unless given: who runs this server, by its host (Apple refuses a push without one).
   if (push.web && !push.web.subject) push.web = { ...push.web, subject: `https://${opts.publicHost ?? 'localhost'}` };
@@ -186,7 +174,7 @@ export async function startServer(opts: {
   const app = await NestFactory.create<NestExpressApplication>(
     KonnectServerModule.register({
       artifacts, uploads, pins, origin,
-      konnect, adminToken: opts.adminToken, publicHost: opts.publicHost, legacyHosts: legacy, webVersionsPollMs: opts.webVersionsPollMs,
+      konnect, adminToken: opts.adminToken, publicHost: opts.publicHost, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
       cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
       // Push off is said in konnect's own log, by a server that logs (konnect-server gives a clientLog), never by a test's.
@@ -201,8 +189,6 @@ export async function startServer(opts: {
   // stream and a streamed answer go as they are, each event when it happens. A proxy in front
   // leaves an answer already encoded alone; the stack's load balancer compresses nothing.
   app.use(compression({ filter: (req, res) => !(req.method === 'GET' && isEventStream(req.headers.accept)) && !isEventStream(res.getHeader('content-type')) && compression.filter(req, res) }));
-  // A legacy host answers what installed clients call, and sends everything else to the public host.
-  if (legacy.length) app.use(legacyHosts(legacy, opts.publicHost!));
   opts.routes?.(app);
   // The MCP endpoint and the web API take bodies of up to MAX_REQUEST_BYTES (W2.21): room for the
   // largest version konnect takes (MAX_VERSION_BYTES). Everything a caller reaches before signing in

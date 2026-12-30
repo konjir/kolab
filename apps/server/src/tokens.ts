@@ -40,8 +40,6 @@ export interface OAuthOptions {
   identities: import('./oauth/identity.js').IdentityProvider[];
   /** The public hostname behind the TLS proxy: the issuer's and the resource's origin. */
   publicHost?: string;
-  /** Hosts it answered on before (KONJIR_LEGACY_HOSTS, web/hosts.ts): their own origins, for installed clients. */
-  legacyHosts?: readonly string[];
   /**
    * Whether the peer of every request is the proxy in front, whatever its address (KONJIR_TRUST_PROXY=on):
    * a load balancer in the same network (deploy/aws's), so a client is counted by the address it

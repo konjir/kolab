@@ -1,7 +1,7 @@
 // konnect on one host (docs/plans/konnect-pwa-self-hosting.md; Lee, 2026-12-13): the server's own
 // routes and konnect's app answer on the same origin, konnect's app calls /mcp with the person's
-// session cookie from that origin alone, and a legacy host (KONJIR_LEGACY_HOSTS) answers installed
-// clients and sends everything else to the public host.
+// session cookie from that origin alone, and behind a TLS proxy that origin is the public host
+// (KONJIR_PUBLIC_HOST), with no other host answered.
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
@@ -13,7 +13,6 @@ import { FolderStore } from '@konjir/blob-store';
 import { APP_WEB_REDIRECT_URI } from '@konjir/engine';
 import { appSignIn, closeAtEnd, openKonnect } from '@konjir/engine/testing';
 import { StubIdentity, startServer } from '../src/server.js';
-import { legacyHostsFromEnv } from '../src/web/hosts.js';
 
 const PROTOCOL = '2026-07-28';
 const META = { 'io.modelcontextprotocol/protocolVersion': PROTOCOL, 'io.modelcontextprotocol/clientInfo': { name: 'konnect-pwa', version: '0' }, 'io.modelcontextprotocol/clientCapabilities': {} };
@@ -52,7 +51,7 @@ function build(name: string): { root: string; script: string } {
 
 const freePort = () => new Promise<number>((resolve) => { const t = createServer().listen(0, '127.0.0.1', () => { const p = (t.address() as AddressInfo).port; t.close(() => resolve(p)); }); });
 
-async function serve(extra: { publicHost?: string; legacyHosts?: string[]; artifactStore?: FolderStore } = {}) {
+async function serve(extra: { publicHost?: string; artifactStore?: FolderStore } = {}) {
   const konnect = await openKonnect();
   await konnect.signInWith({ provider: 'stub', subject: '11', login: 'ann' });
   await konnect.createTeam('hub', { owner: 'ann', by: 'admin' });
@@ -118,48 +117,17 @@ test('/mcp takes the person\'s web session cookie from the server\'s own origin,
   expect((await start('https://evil.example/')).status).toBe(400);
 });
 
-test('a legacy host answers what installed clients call, as itself, and sends everything else to the public host', async () => {
-  const { konnect, port } = await serve({ publicHost: 'konnect.konjir.com', legacyHosts: ['kolab.konjir.com'], artifactStore: new FolderStore(mkdtempSync(join(tmpdir(), 'one-host-store-'))) });
-  const legacy = 'kolab.konjir.com';
-  for (const path of ['/', '/hub', '/oauth/authorize?client_id=x&resource=https%3A%2F%2Fkolab.konjir.com%2Fmcp', '/api/session/present', '/oauth/callback/github?code=c']) {
-    const a = await page(port, legacy, path);
-    expect([path, a.status, a.headers.location]).toStrictEqual([path, 308, `https://konnect.konjir.com${path}`]);
-  }
-  expect((await send(port, 'GET', '/healthz', { host: legacy })).body).toBe('ok');
-  const meta = JSON.parse((await send(port, 'GET', '/.well-known/oauth-authorization-server', { host: legacy })).body) as { issuer: string; token_endpoint: string };
-  expect([meta.issuer, meta.token_endpoint]).toStrictEqual(['https://kolab.konjir.com', 'https://kolab.konjir.com/oauth/token']);
-  const resource = JSON.parse((await send(port, 'GET', '/.well-known/oauth-protected-resource/mcp', { host: legacy })).body) as { resource: string };
-  expect(resource.resource).toBe('https://kolab.konjir.com/mcp');
-  // /mcp without a token: a challenge naming this host's metadata; on the public host, its own.
-  const challenge = (h: string) => whoami(port, 'nope', h).then((a) => String(a.headers['www-authenticate']));
-  expect(await challenge(legacy)).toContain('resource_metadata="https://kolab.konjir.com/.well-known/oauth-protected-resource/mcp"');
-  expect(await challenge('konnect.konjir.com')).toContain('resource_metadata="https://konnect.konjir.com/.well-known/oauth-protected-resource/mcp"');
+test('behind a TLS proxy the public host is the one host: its app, its metadata and /mcp answer there, and no other host is answered', async () => {
+  const pub = 'konnect.example.com';
+  const { konnect, port } = await serve({ publicHost: pub });
+  expect((await page(port, pub, '/hub')).body.includes('<title>konnect</title>')).toBe(true);
+  const meta = JSON.parse((await send(port, 'GET', '/.well-known/oauth-authorization-server', { host: pub })).body) as { issuer: string; token_endpoint: string };
+  expect([meta.issuer, meta.token_endpoint]).toStrictEqual([`https://${pub}`, `https://${pub}/oauth/token`]);
+  // /mcp without a token: a challenge naming the public host's metadata.
+  expect(String((await whoami(port, 'nope', pub)).headers['www-authenticate'])).toContain(`resource_metadata="https://${pub}/.well-known/oauth-protected-resource/mcp"`);
   const { access } = await appSignIn(konnect, 'ann', 'hub', { redirectUri: APP_WEB_REDIRECT_URI });
-  for (const h of [legacy, 'konnect.konjir.com']) {
-    const got = await whoami(port, access, h);
-    expect([h, got.status, got.body.includes('ann')]).toStrictEqual([h, 200, true]);
-  }
-  // Artifacts' and uploads' routes, asked with a token as an installed CLI asks: answered on the
-  // legacy host itself, since a redirect would drop the token. Without one, redirected as a page is.
-  const up = await send(port, 'POST', '/api/teams/hub/uploads', { host: legacy, authorization: `Bearer ${access}`, 'content-type': 'application/octet-stream', 'konnect-to': encodeURIComponent('#general'), 'konnect-file-name': 'a.txt' }, 'hello');
-  expect(up.status).toBe(201);
-  const id = (JSON.parse(up.body) as { id: string }).id;
-  expect((await send(port, 'GET', `/api/teams/hub/uploads/${id}`, { host: legacy, authorization: `Bearer ${access}` })).body).toBe('hello');
-  expect((await send(port, 'GET', '/api/teams/hub/artifacts', { host: legacy, authorization: `Bearer ${access}` })).status).toBe(200);
-  const cookie = await send(port, 'GET', `/api/teams/hub/uploads/${id}`, { host: legacy, cookie: 'kj_session=x' });
-  expect([cookie.status, cookie.headers.location]).toStrictEqual([308, `https://konnect.konjir.com/api/teams/hub/uploads/${id}`]);
-  // The public host serves the app; another host nothing.
-  expect((await page(port, 'konnect.konjir.com', '/hub')).body.includes('<title>konnect</title>')).toBe(true);
-  expect((await whoami(port, access, 'other.konjir.com')).status).toBe(403);
-});
-
-test('KONJIR_LEGACY_HOSTS: host names, comma-separated, only beside a public host that isn\'t one of them', async () => {
-  expect(legacyHostsFromEnv({ KONJIR_LEGACY_HOSTS: ' Kolab.Konjir.com , old.example.org,kolab.konjir.com' })).toStrictEqual(['kolab.konjir.com', 'old.example.org']);
-  expect(legacyHostsFromEnv({})).toStrictEqual([]);
-  for (const bad of ['https://kolab.konjir.com', 'kolab.konjir.com:443', 'kolab', 'kolab.konjir.com/x']) {
-    expect(() => legacyHostsFromEnv({ KONJIR_LEGACY_HOSTS: bad })).toThrow('KONJIR_LEGACY_HOSTS names host names');
-  }
-  const konnect = await openKonnect();
-  await expect(startServer({ adminToken: null, konnect, webRoot: null, legacyHosts: ['kolab.konjir.com'] })).rejects.toThrow('KONJIR_LEGACY_HOSTS is for a server on a public host');
-  await expect(startServer({ adminToken: null, konnect, webRoot: null, publicHost: 'konnect.konjir.com', legacyHosts: ['konnect.konjir.com'] })).rejects.toThrow('names the public host itself');
+  const got = await whoami(port, access, pub);
+  expect([got.status, got.body.includes('ann')]).toStrictEqual([200, true]);
+  // A host it was never given, an older name of the deployment say, is refused, token or not.
+  expect((await whoami(port, access, 'old.example.com')).status).toBe(403);
 });

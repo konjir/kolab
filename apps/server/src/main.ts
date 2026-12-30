@@ -28,8 +28,6 @@ Usage: konnect-server [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | 
   --public-host: the one host a TLS proxy serves it on, where konnect's app, sign-in, /mcp and /api all are.
   KONJIR_DATABASE_SECRET names an AWS Secrets Manager secret whose password (as RDS keeps the one it manages,
   and changes) is read as each connection to the database opens, in place of the URL's.
-  KONJIR_LEGACY_HOSTS (comma-separated) names hosts it answered on before, which keep answering /mcp, /oauth,
-  /.well-known and /healthz for clients set up there, and send anything else to the public host.
   Behind a load balancer in the same network, KONJIR_TRUST_PROXY=on counts clients by its X-Forwarded-For.
   KONJIR_INITIAL_ADMIN=<GitHub username> makes that person a Konjir admin when they sign in while there is none.
   --no-migrate applies no migration (a database that needs one is refused) and --no-worker runs no outbox
