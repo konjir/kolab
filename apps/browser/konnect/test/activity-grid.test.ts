@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROW_CAP, ROW_LIMITS, addPiece, agoLong, agoShort, answerable, convKey, convOf, gapLabel, grow, insetFor, join, overlaps, rowSpan, shownSpan, type Piece } from '../src/lib/activity-grid.ts';
+import { ROW_LIMITS, addPiece, agoLong, agoShort, answerable, convKey, convOf, gapLabel, grow, insetFor, join, overlaps, rowSpan, shownSpan, type Piece } from '../src/lib/activity-grid.ts';
 
 const ids = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => `m${String(from - i).padStart(3, '0')}`);
 
@@ -75,7 +75,7 @@ describe('what a row shows', () => {
     expect(rowSpan(all, 'm490', { to: 'm100', grown: true }, phone)).toStrictEqual([0, phone.cap - 1]);
   });
 
-  it('grown either way, at most ROW_CAP, the far end let go', () => {
+  it('grown either way, at most a desk row\'s cap, the far end let go', () => {
     const all = ids(499, 0);
     expect(grow(all, [100, 120], 'newer')).toStrictEqual({ from: all[50], to: all[120], grown: true });
     expect(grow(all, [30, 120], 'newer')).toStrictEqual({ from: undefined, to: all[120], grown: true });
@@ -84,7 +84,7 @@ describe('what a row shows', () => {
     expect(grow(all, [400, 470], 'older')).toStrictEqual({ from: all[400], to: all[499], grown: true });
     const { from, to } = grow(all, [300, 499], 'newer');
     const [i0, i1] = shownSpan(all, from, to);
-    expect(i1 - i0 + 1).toBe(ROW_CAP);
+    expect(i1 - i0 + 1).toBe(ROW_LIMITS.desk.cap);
   });
 
   it('a phone\'s row grows by fewer, and holds fewer', () => {

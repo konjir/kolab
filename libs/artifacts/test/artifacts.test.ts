@@ -9,7 +9,7 @@ import { describe, expect, test } from '@jest/globals';
 import { Settings } from '@konjir/engine';
 import { openKonnect } from '@konjir/engine/testing';
 import {
-  ArtifactError, Artifacts, FolderStore, S3Store, artifactKey, keyOf, checkScriptSources, defineArtifactSettings, detect, framePolicy, framedHtml, artifactLinkIn,
+  ArtifactError, Artifacts, FolderStore, S3Store, artifactKey, keyOf, checkScriptSources, defineArtifactSettings, detect, framePolicy, framedHtml,
   type ArtifactHost, type ConversationRef, type Who,
 } from '../src/index.js';
 
@@ -90,7 +90,6 @@ test('an agent publishes a page in #general: one message carries its card, and e
   expect(artifact.version).toMatchObject({ n: 1, bytes: 16, content_type: 'text/html; charset=utf-8', file_name: 'pricing.html' });
   expect(message).toBe('m1');
   expect(sent[0]).toStrictEqual({ as: 'ann-rev', to: '#general', body: `Here is the page\n\n📎 pricing · page\n${artifact.link}` });
-  expect(artifactLinkIn(sent[0].body)).toStrictEqual({ team: 'hub', id: artifact.id, version: null });
   expect(audit).toStrictEqual([`ann-rev artifact.made ${artifact.id}`]);
   // bo sees it, can't edit or manage it; zed, in another team, doesn't know it is there.
   expect(await artifacts.get('bo', artifact.id, { text: true })).toMatchObject({ text: '<h1>Pricing</h1>', can_edit: false, can_manage: false, versions: [expect.objectContaining({ n: 1 })] });
@@ -265,13 +264,12 @@ test('with no store, artifacts are off and every verb that needs one says so', a
   expect((await artifacts.list('bo')).artifacts).toStrictEqual([]);
 });
 
-test('kinds, links and sources, as the module reads them', () => {
+test('kinds and sources, as the module reads them', () => {
   expect(detect({ fileName: 'a.ts' })).toStrictEqual({ kind: 'code', language: 'typescript' });
   expect(detect({ fileName: 'Dockerfile' })).toStrictEqual({ kind: 'code', language: 'dockerfile' });
   expect(detect({ contentType: 'text/markdown' })).toStrictEqual({ kind: 'markdown', language: null });
   expect(detect({ fileName: 'x.bin' })).toStrictEqual({ kind: 'file', language: null });
   expect(detect({ kind: 'code', language: 'Rust' })).toStrictEqual({ kind: 'code', language: 'rust' });
-  expect(artifactLinkIn('see /hub/artifacts/01JABCDEFGHJKMNPQRSTVWXYZ0?v=3 there')).toStrictEqual({ team: 'hub', id: '01JABCDEFGHJKMNPQRSTVWXYZ0', version: 3 });
   expect(checkScriptSources(['https://a.example', 'https://a.example', 'https://b.example/lib/'])).toStrictEqual(['https://a.example', 'https://b.example/lib/']);
   expect(() => checkScriptSources(['https://a.example/x?y'])).toThrow(/isn't an https origin/);
   expect(framedHtml('<p>x</p>', framePolicy([]))).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src/);

@@ -148,8 +148,6 @@ export const ROW_LIMITS = {
   desk: { open: Math.max(ACTIVITY_CONTEXT.newer, ACTIVITY_CONTEXT.older), cap: 200, step: 50 },
   phone: { open: 3, cap: 60, step: 6 },
 } as const satisfies Record<string, RowLimits>;
-/** A desk's cap, by name. */
-export const ROW_CAP = ROW_LIMITS.desk.cap;
 
 /**
  * The indexes of `ids` a row shows, from `from` (its newest shown; undefined, the newest) to `to`

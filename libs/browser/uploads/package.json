@@ -13,10 +13,6 @@
       "svelte": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./api": {
-      "types": "./src/api.ts",
-      "default": "./src/api.ts"
-    },
     "./package.json": "./package.json"
   },
   "scripts": {

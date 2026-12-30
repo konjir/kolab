@@ -136,7 +136,7 @@ jobs:
       # Docker, for arm64. (The global teardown removes the containers themselves.)
       - name: Show the images the tests ran on
         if: always() && matrix.on == 'Postgres'
-        # A change that affects no Nx project (deploy/ or docs only) runs no tests, so pulls no image.
+        # A change that affects no Nx project (docs or deploy/terraform only) runs no tests, so pulls no image.
         run: |
           images="$(docker image ls -q --filter reference='postgres:*' --filter reference='testcontainers/*')"
           if [ -n "$images" ]; then

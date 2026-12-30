@@ -16,7 +16,7 @@ import {
 } from './auth.js';
 import { WebService, httpError } from './web.service.js';
 
-/** Runs a call, turning konnect's errors into the API's (WebError), with any token masked. */
+/** Runs a call, turning konnect's errors into the API's, with any token masked. */
 async function run<T>(fn: () => Promise<T>): Promise<T> {
   try { return await fn(); } catch (e) { throw httpError(e); }
 }

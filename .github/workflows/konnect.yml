@@ -101,8 +101,8 @@ jobs:
       - name: Check the licence ships
         run: apps/konnect/scripts/check-licence.sh "$RUNNER_TEMP"/pack/konjir-konnect-*.tgz
 
-      # The published konnect talks to the hosted server by default, checked without connecting to it:
-      # its help names it, and with nothing signed in it says so before any request.
+      # The published konnect has no installation built in, checked without connecting to one: its
+      # help names no hosted service, and with nothing set up `status` exits 3 and says how to begin.
       - name: The published build names no installation of its own
         run: |
           cd "$RUNNER_TEMP"

@@ -2,7 +2,7 @@
 // from each program's way of writing it, and never a token kept.
 import { describe, expect, test } from 'vitest';
 import { checkMcp } from '@konjir/types';
-import { COMMON_SERVERS, readMcp, reusable, serverName, shellWords } from '#lib/config/mcp-paste.ts';
+import { COMMON_SERVERS, readMcp, reusable, serverName } from '#lib/config/mcp-paste.ts';
 
 const GITHUB = { name: 'github', url: 'https://api.githubcopilot.com/mcp/', headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' }, unasked: false };
 const FILES = { name: 'files', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'], env: { ROOT: '/srv' }, unasked: false };
@@ -217,10 +217,9 @@ test('what holds no server says so, and nothing pasted says nothing', () => {
   expect(readMcp('claude mcp add').problems).toHaveLength(1);
 });
 
-test('names are made a profile\'s, words are split as a shell does, and what is offered is what the service takes', () => {
+test('names are made a profile\'s, and what is offered is what the service takes', () => {
   expect(serverName('GitHub MCP (official)')).toBe('github-mcp-official');
   expect(serverName('***')).toBe('server');
-  expect(shellWords(`a "b c" 'd "e"' f\\ g ""`)).toEqual(['a', 'b c', 'd "e"', 'f g', '']);
   const all = COMMON_SERVERS.map((c) => c.server);
   expect(checkMcp(all)).toEqual(all);
   expect(reusable([{ name: 'a', mcp: [GITHUB] }, { name: 'b', mcp: [{ ...GITHUB, unasked: true }, FILES] }, { name: 'c' }], 'a', [])).toEqual([{ from: 'b', server: { ...GITHUB, unasked: true } }, { from: 'b', server: FILES }]);

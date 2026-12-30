@@ -13,14 +13,6 @@
       "svelte": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./api": {
-      "types": "./src/api.ts",
-      "default": "./src/api.ts"
-    },
-    "./links": {
-      "types": "./src/links.ts",
-      "default": "./src/links.ts"
-    },
     "./offline": {
       "types": "./src/offline.ts",
       "default": "./src/offline.ts"

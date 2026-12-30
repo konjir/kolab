@@ -1,5 +1,5 @@
 /**
- * Names in what a person writes (ported from konnect's Expo app, apps/konnect-mobile/src/team/names.ts), as konnect's CLI reads them: `@member`, `@owner/label` for an
+ * Names in what a person writes, as konnect's CLI reads them: `@member`, `@owner/label` for an
  * agent, and `#channel`. The composer completes the one being typed, and a channel message names
  * the members it mentions (konjir_send_channel_message's `mentions`, at most MAX_MENTIONS).
  */
@@ -38,10 +38,6 @@ export const isGone = (actor: string, flag?: boolean) => !!flag || isDeletedActo
  */
 export const senderName = (m: { from: string; from_deleted?: boolean }, members: Parameters<typeof displayName>[1]) =>
   (isGone(m.from, m.from_deleted) ? DELETED_ACCOUNT : displayName(m.from, members));
-
-/** Whether the other end of a direct conversation deleted their account: its id says so, or its newest message does. */
-export const partnerDeleted = (c: { with: string; last?: { from: string; from_deleted?: boolean; to_deleted?: boolean } }) =>
-  isDeletedActor(c.with) || !!(c.last && (c.last.from === c.with ? c.last.from_deleted : c.last.to_deleted));
 
 /**
  * The members `text` mentions, each once, in the order first written, as konnect names them: only

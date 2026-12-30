@@ -154,15 +154,14 @@ test('the server serves the built pages at the root, with their security headers
 
   const page = await fetch(`${base}/`, { headers: { accept: 'text/html' } });
   expect([page.status, await page.text()]).toStrictEqual([200, '<!doctype html><title>konnect</title>']);
-  // Everything is konnect's own: fonts are files it serves (font-src 'self', no data:), which the
-  // web build keeps so (apps/web/vite.config.ts fails a build that inlines one).
+  // Everything is konnect's own: fonts are files it serves (font-src 'self', no data:).
   expect(page.headers.get('content-security-policy')).toBe([
     "default-src 'self'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
     "img-src 'self' data:", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
   ].join('; '));
   expect(page.headers.get('x-frame-options')).toBe('DENY');
   // A referrer for konnect alone: never no-referrer, under which a browser may send the page's own
-  // changes with Origin: null, which /api refuses (apps/web/e2e/sign-in.spec.ts, in Chromium).
+  // changes with Origin: null, which /api refuses (seen in Chromium).
   expect(page.headers.get('referrer-policy')).toBe('same-origin');
   const deep = await fetch(`${base}/questions`, { headers: { accept: 'text/html' } });
   expect(await deep.text()).toContain('<title>konnect</title>');

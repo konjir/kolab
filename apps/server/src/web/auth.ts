@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
-  type CanActivate, type ExecutionContext, ForbiddenException, Inject, Injectable, UnauthorizedException, createParamDecorator,
+  type CanActivate, type ExecutionContext, ForbiddenException, Inject, Injectable, UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AccessError, Konnect, OAuthGrantError, RoleError, type OAuthTokens } from '@konjir/engine';
@@ -177,9 +177,6 @@ export class WebRefresher {
   }
 }
 
-/** Requests the guard has let through carry their session here. Never log it: it is the bearer token. */
-type Signed = Request & { konjirSession?: string; konjirSessionId?: string; konjirMe?: WebMe };
-
 /** Every /api call but signing in: a known host, konnect's own origin for changes, and a person's open session. */
 @Injectable()
 export class WebSessionGuard implements CanActivate {
@@ -190,37 +187,20 @@ export class WebSessionGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context.switchToHttp().getRequest<Signed>();
+    const req = context.switchToHttp().getRequest<Request>();
     checkOrigin(req, this.options);
-    let token = tokenOf(req, this.options);
-    let found;
+    const token = tokenOf(req, this.options);
     try {
-      found = await this.people.session(token);
+      await this.people.session(token);
     } catch (e) {
       // An expired access token, with a refresh token beside it: refresh, and carry on (D55).
       const refresh = tokenOf(req, this.options, refreshCookieName(this.options));
       if (!(e instanceof UnauthorizedException) || !refresh) throw e;
       let t: OAuthTokens;
       try { t = await this.refresher.refresh(refresh); } catch (r) { throw r instanceof OAuthGrantError ? e : r; }
-      token = t.accessToken;
-      found = await this.people.session(token);
+      await this.people.session(t.accessToken);
       setSessionCookie(context.switchToHttp().getResponse<Response>(), t.accessToken, this.options, t.refreshToken);
     }
-    req.konjirMe = found.me;
-    req.konjirSessionId = found.session;
-    req.konjirSession = token;
     return true;
   }
 }
-
-/** The id (key) of the session a guarded request carries. */
-export const WebSessionId = createParamDecorator((_: unknown, context: ExecutionContext) =>
-  context.switchToHttp().getRequest<Signed>().konjirSessionId!);
-
-/** The session a guarded request carries. */
-export const WebSession = createParamDecorator((_: unknown, context: ExecutionContext) =>
-  context.switchToHttp().getRequest<Signed>().konjirSession!);
-
-/** Who the guarded request's session is, as the guard found it. */
-export const WebWho = createParamDecorator((_: unknown, context: ExecutionContext) =>
-  context.switchToHttp().getRequest<Signed>().konjirMe!);

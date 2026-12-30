@@ -187,22 +187,12 @@ async function newerThan<R extends { id: string }>(read: ReadToward<R>, list: st
 }
 
 /**
- * A conversation's messages around the one `at` (which `read` must find): it, up to `newer` newer
+ * A conversation's messages around the one `at`, from rows read already: it, up to `newer` newer
  * and `older` older, newest first, with the cursors pageBothWays gives under `list`: `next` toward
  * the older ones, `newer` toward the newer ones, each null when there are none. So a client reads on
  * from a window with the conversation's own list, as from a page opened `around` the message
- * (konjir_list_activity's windows).
- */
-export async function windowAround<R extends { id: string }>(
-  read: ReadToward<R>, list: string, at: R, newer: number, older: number,
-): Promise<{ rows: R[]; next: string | null; newer: string | null }> {
-  // One more each way than shown, to say whether there are more.
-  return windowOf(list, at, await read('<', at.id, older + 1), await read('>', at.id, newer + 1), newer, older);
-}
-
-/**
- * windowAround's window from rows read already: `before`, the messages older than `at`, newest
- * first, at least `older` + 1 of them when there are; `after`, those newer, oldest first, at least
+ * (konjir_list_activity's windows). `before` is the messages older than `at`, newest first, at
+ * least `older` + 1 of them when there are; `after`, those newer, oldest first, at least
  * `newer` + 1 when there are. So one query reads the windows of many rows (activityPage).
  */
 export function windowOf<R extends { id: string }>(

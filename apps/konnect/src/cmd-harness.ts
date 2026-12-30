@@ -59,7 +59,6 @@ export const harnessFile = (team: string, label: string, env: Record<string, str
 /** A note fit to keep and to show on one line: no control characters, at most MAX_NOTE characters. */
 export function noteOf(given: unknown): string | undefined {
   if (typeof given !== 'string') return undefined;
-  // eslint-disable-next-line no-control-regex
   const words = [...given.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()];
   if (!words.length) return undefined;
   return words.length > MAX_NOTE ? `${words.slice(0, MAX_NOTE - 1).join('')}…` : words.join('');

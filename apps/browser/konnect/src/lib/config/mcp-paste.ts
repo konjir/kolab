@@ -304,8 +304,6 @@ function commandsIn(text: string, from = 0): { commands: string[][]; end: number
   end();
   return { commands: out.filter((w) => w.length), end: i, unclosed };
 }
-/** The words of a command. */
-export const shellWords = (line: string): string[] => (commandsIn(line).commands[0] ?? []).map(unshelled);
 
 /** Options of `mcp add` that take a value konnect has no use for. */
 const TAKES_VALUE = new Set(['-s', '--scope', '--client-id', '--callback-port']);

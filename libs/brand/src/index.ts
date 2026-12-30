@@ -19,10 +19,6 @@ export const THEME_NAMES: Record<Theme, string> = { dark: 'Predawn', light: 'Day
 /** Where a page keeps the person's choice of theme (localStorage); absent, the system's preference decides. */
 export const THEME_STORAGE_KEY = 'konjir.theme';
 
-/** The tagline and the descriptor, as they are written. */
-export const TAGLINE = 'Name it true.';
-export const DESCRIPTOR = 'Where intent is spoken once, and agents answer.';
-
 /** A theme's colors, by token: each is the CSS custom property `--<token>`. */
 export interface Palette {
   surface: string; 'surface-raised': string; 'surface-sunken': string;

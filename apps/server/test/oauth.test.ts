@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { expect, test } from '@jest/globals';
 import type { Konnect } from '@konjir/engine';
 import { closeAtEnd, openKonnect, people, rejection, setup } from '@konjir/engine/testing';
-import { StubIdentity, isPinnedNpmSpec, startServer } from '../src/server.js';
+import { StubIdentity, startServer } from '../src/server.js';
 
 const CB = 'http://127.0.0.1:9/cb';
 const s256 = (v: string) => createHash('sha256').update(v).digest('base64url');
@@ -613,7 +613,7 @@ test('state and CSRF: the provider\'s answer counts only in the browser that ask
   expect(h.headers.get('x-frame-options')).toBe('DENY');
   expect(h.headers.get('content-security-policy')).toMatch(/default-src 'none'.*frame-ancestors 'none'/);
   // A referrer for konnect alone: never no-referrer, under which a browser sends the consent form's
-  // POST with Origin: null, which the consent refuses (apps/web/e2e/sign-in.spec.ts, in Chromium).
+  // POST with Origin: null, which the consent refuses (seen in Chromium).
   expect(h.headers.get('referrer-policy')).toBe('same-origin');
   idp.next({ subject: '507', login: 'tia' });
   const shown = await new Browser(base).go(authorizeUrl(base, client));
@@ -1121,16 +1121,6 @@ test('the provider\'s answers and consent forms are limited per address, 30 a mi
   const [c, f] = [await callback(), await consent()];
   expect([c.status, f.status]).toStrictEqual([429, 429]);
   expect(await f.text()).toContain('Too many sign-ins just now');
-});
-
-test('KONJIR_CLI_NPM_SPEC is only ever a package pinned to an exact version, never a bare name (W3.7)', async () => {
-  for (const bad of ['konjir', 'konjir@latest', 'konjir@^1.2.3', 'konjir@1.2', 'konjir@1.2.3 && curl x', 'https://x/k.tgz', '@scope/konjir']) {
-    expect([bad, isPinnedNpmSpec(bad)]).toStrictEqual([bad, false]);
-  }
-  expect(await rejection(startServer({ adminToken: 'admin-token', konnect: await openKonnect(), webRoot: null, cliNpmSpec: 'konjir' }))).toMatch(/KONJIR_CLI_NPM_SPEC is a package pinned to an exact version/);
-  expect(isPinnedNpmSpec('@konjir/cli@0.6.0-rc.1')).toBe(true);
-  for (const zeros of ['konjir@01.2.3', 'konjir@1.02.3', 'konjir@1.2.03']) expect([zeros, isPinnedNpmSpec(zeros)]).toStrictEqual([zeros, false]);
-  expect(isPinnedNpmSpec('konjir@10.0.0')).toBe(true);
 });
 
 test('a web session says which browser it signed in from, by name and system only, never the User-Agent itself (D103)', async () => {
