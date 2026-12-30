@@ -1,0 +1,46 @@
+import { describe, expect, test } from 'vitest';
+import { blockerLine, deletedSummary, refusalOf, teamRefusal } from '../src/lib/account.ts';
+
+describe('a refusal, for a person to read', () => {
+  // As the server's fail() words a tool's error: its kind first, and what an agent should do next last.
+  const taken = 'TenancyError: the team name jos is taken, by a team you are a member of: join it instead of creating it. This sign-in only creates a new team, and names are unique across Konjir. The name jos-jo is free. Read the message and adjust the request.';
+
+  test('the error\'s kind and what konnect adds for an agent are left out', () => {
+    expect(refusalOf(new Error('TenancyError: you are a Konjir admin: another admin must revoke that first, so Konjir is never left without the admins it needs. Read the message and adjust the request.')))
+      .toBe('You are a Konjir admin: another admin must revoke that first, so Konjir is never left without the admins it needs.');
+    expect(refusalOf(new Error('LimitError: you made 3 teams in the last 60 minutes; wait a while before making another. Nothing was written. Read the message and adjust the request; do not retry unchanged.')))
+      .toBe('You made 3 teams in the last 60 minutes; wait a while before making another.');
+    expect(refusalOf(new Error('Failed to fetch'))).toBe('Failed to fetch');
+  });
+
+  test('a team name that is taken is said plainly, with the free name konnect suggests; any other refusal is konnect\'s own', () => {
+    expect(teamRefusal(new Error(taken))).toStrictEqual({ text: 'jos is taken: no two teams here share a name.', suggest: 'jos-jo' });
+    expect(teamRefusal(new Error('TenancyError: the team name hub is taken, by a team you aren\'t a member of. This sign-in only creates a new team, and names are unique across Konjir. Choose another name. Read the message and adjust the request.')))
+      .toStrictEqual({ text: 'hub is taken: no two teams here share a name.' });
+    expect(teamRefusal(new Error('TenancyError: the team name konjir-x is reserved for Konjir: choose another. Read the message and adjust the request.')))
+      .toStrictEqual({ text: 'The team name konjir-x is reserved for Konjir: choose another.' });
+  });
+});
+
+describe('Delete account\'s words', () => {
+  test('a team with other people in it leads to its people; an organization is a Konjir admin\'s to change', () => {
+    expect(blockerLine({ name: 'nook', kind: 'team', reason: 'members', why: 'team nook is yours and has 1 other member: archive it (konjir_archive_team)' })).toStrictEqual({
+      text: 'nook is your team, and other people are in it. Remove them first.',
+      link: { href: '/nook/members', label: 'People in nook' },
+    });
+    expect(blockerLine({ name: 'acme', kind: 'organization', reason: 'organization', why: '' })).toStrictEqual({
+      text: 'You are the only owner of the organization acme, which has other members. Ask a Konjir admin to make one of them an owner, or to remove them.',
+    });
+    expect(blockerLine({ name: 'acme', kind: 'organization', reason: 'agents', why: '' })).toStrictEqual({
+      text: 'The organization acme, which you alone own, still owns agents. Ask a Konjir admin to archive them.',
+    });
+    // No tool's name reaches the screen, whatever konnect's own sentence says.
+    expect(blockerLine({ name: 'nook', kind: 'team', reason: 'members', why: 'konjir_remove_member' }).text).not.toContain('konjir_');
+  });
+
+  test('what a deletion did is said in whole sentences, each only when there was some', () => {
+    expect(deletedSummary({ left: ['hub', 'ops'], erased: ['nook'], agents: 3 })).toBe('You left 2 teams. 1 team only you were in was erased. 3 agents were removed.');
+    expect(deletedSummary({ left: ['hub'], erased: ['a', 'b'], agents: 1 })).toBe('You left 1 team. 2 teams only you were in were erased. 1 agent was removed.');
+    expect(deletedSummary({ left: [], erased: [], agents: 0 })).toBe('');
+  });
+});

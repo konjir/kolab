@@ -16,6 +16,7 @@
  * a name, never a token). Signing out, or the server saying the session ended, deletes the person's cache.
  */
 import { signInHref, type KonnectApi, type Me } from '@konjir/konnect-client';
+import type { AccountDeleted } from '@konjir/types';
 import { konnectSession, type KonnectSession } from '@konjir/konnect-client/mcp';
 import { QUERY_CLIENT, idbPersister } from '@konjir/konnect-client/query';
 import { QueryClient } from '@tanstack/svelte-query';
@@ -46,6 +47,12 @@ class Session {
   ended = $state(false);
   /** The last check's error, when konnect couldn't be asked (offline, say). */
   error = $state<string | undefined>(undefined);
+  /**
+   * The account just deleted here (deleteAccount), and what its deletion did: Delete account's
+   * last word, kept here since the screens are drawn afresh when the cache changes hands. Gone once
+   * someone signs in, or konnect is loaded again.
+   */
+  deleted = $state.raw<(AccountDeleted & { was: string }) | undefined>(undefined);
   /** The cache shown: the signed-in person's, or the last one's until konnect says who. */
   cache = $state.raw<Cache>(cacheOf(globalThis.localStorage?.getItem(LAST_PERSON) ?? null));
 
@@ -53,12 +60,14 @@ class Session {
   /** When konnect couldn't be asked: the next check, and how long after the one before. */
   #again: ReturnType<typeof setTimeout> | undefined;
   #delay = 2_000;
+  /** The person's account is being deleted: konnect ending the session is the deletion, not news to tell them. */
+  #deleting = false;
   /** The session's client, made on first use. */
   private async session(): Promise<KonnectSession> {
     if (!server) throw new Error('konnect doesn\'t know where its server is');
     return (this.#session ??= konnectSession(server, {
       name: 'konnect-pwa',
-      onSignedOut: () => { if (this.me) this.ended = true; void this.forget(); },
+      onSignedOut: () => { if (this.me && !this.#deleting) this.ended = true; void this.forget(); },
     }));
   }
 
@@ -106,8 +115,34 @@ class Session {
     await this.forget();
   }
 
+  /**
+   * Deletes the signed-in person's account, for good (konjir_delete_my_account), `named` their own
+   * name as they typed it. konnect ends every session of theirs and forgets this browser's push
+   * subscription with the rest; then the browser drops its own, the cookies are cleared, and nobody
+   * is signed in here, their cache deleted, as after signing out; `deleted` says what went.
+   * Refused, nothing changes.
+   */
+  async deleteAccount(named: string): Promise<AccountDeleted> {
+    const s = await this.session();
+    const was = this.me?.actor ?? named;
+    this.#deleting = true;
+    try {
+      const done = await (await s.api()).deleteMyAccount(named);
+      this.deleted = { ...done, was };
+      await dropPush();
+      // The cookies name a session that is gone: cleared all the same, so the next sign-in starts clean.
+      await s.signOut().catch(() => undefined);
+      this.ended = false;
+      await this.forget();
+      return done;
+    } finally {
+      this.#deleting = false;
+    }
+  }
+
   /** Shows `person`'s cache; another person's, shown till now, is theirs no more here, and is deleted. */
   private async use(person: string) {
+    this.deleted = undefined;
     localStorage.setItem(LAST_PERSON, person);
     forgetActivity(person);
     if (this.cache.person === person) return;

@@ -3,8 +3,9 @@
   TeamSwitcher.tsx): the team shown and who you are in it, with this browser's theme, Predawn or
   Daybreak; its people and invitations, and its notification settings, below the person's
   invitations, first so none is missed, each accepted or declined here; then the person's teams
-  (konjir_list_my_teams), each with its unread and mentions, the one shown ticked; and, last,
-  signing out. An owner has Deleted channels there too. On a desk it is a popover under the
+  (konjir_list_my_teams), each with its unread and mentions, the one shown ticked, and New team
+  under them for someone who may make one (NewTeam.svelte); and, last, signing out, with the way
+  to delete one's account (routes/delete-account). An owner has Deleted channels there too. On a desk it is a popover under the
   team's name (Escape or a click outside closes it); narrower, a sheet with Done.
 -->
 <script lang="ts">
@@ -15,6 +16,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { keys } from '@konjir/konnect-client/query';
   import { desk } from './desk.svelte.ts';
+  import NewTeam from './NewTeam.svelte';
   import { myTeamsQuery } from './queries.svelte.ts';
   import { session } from './session.svelte.ts';
   import { teamHome, teamHref } from './routes.ts';
@@ -48,6 +50,8 @@
       answering = undefined;
     }
   }
+  // New team is a dialog of its own: the menu closes for it.
+  let making = $state(false);
   let leaving = $state(false);
   let leaveProblem = $state('');
   async function signOut() {
@@ -121,6 +125,11 @@
             {#if here}<span class="tick"><Icon name="check" /></span>{/if}
           </a>
         {/each}
+        {#if mine.data?.makes_teams}
+          <button type="button" class="k-row" data-testid="new-team" onclick={() => { open = false; making = true; }}>
+            <Icon name="add" /><span class="k-row-label">New team</span>
+          </button>
+        {/if}
       </div>
     </section>
     {#if session.me}
@@ -128,10 +137,12 @@
         <button type="button" class="kb line" onclick={signOut} disabled={leaving} data-testid="sign-out">{leaving ? 'Signing out…' : 'Sign out'}</button>
         <p class="k-body small">Signs you out of konnect in this browser, and stops its notifications.</p>
         {#if leaveProblem}<p class="k-problem" role="alert">{leaveProblem}</p>{/if}
+        <a class="k-text-button delete" href="/delete-account" data-testid="delete-account-link" onclick={() => { open = false; }}>Delete account…</a>
       </div>
     {/if}
   </div>
 </dialog>
+<NewTeam bind:open={making} />
 
 <style>
   .sheet { box-sizing: border-box; width: min(440px, 100vw); max-height: min(720px, calc(100dvh - 32px)); margin: auto; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); }
@@ -156,6 +167,7 @@
   .tick { color: var(--accent); }
   .leave { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
   .small { margin: 0; font-size: var(--fs-sm); }
+  .delete { align-self: center; text-decoration: none; }
   @media (max-width: 520px) {
     .sheet { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); border-radius: var(--r-xl) var(--r-xl) 0 0; border-bottom: 0; }
   }

@@ -16,6 +16,9 @@
  * - Web push on, with a VAPID key pair made in the database, previews on, and subscriptions taken
  *   at http on this machine too (a test's mock push service).
  * - The team `den`, owned by Fay (in no other team), for an invitation to Ann that she accepts.
+ * - Jo, a Konjir admin, with a team of her own, `jos`; and Ida, who owns `nook` with Cy in it. Each
+ *   has the stub's account linked (`stub-jo`, `stub-ida`), so a test's next sign-in can be theirs:
+ *   Jo makes a team in the app, and Ida deletes her account once Cy is out of nook.
  * - GitHub's stand-in finds the accounts `ann`, `eve` and `gus` by username, so an owner invites them
  *   (konjir_invite): Ann is a person of konnect's, Eve and Gus only accounts at the provider, until
  *   a test signs them in.
@@ -93,6 +96,17 @@ await konnect.createTeam('lab', { owner: 'cy', title: 'Lab', ...by });
 await konnect.addActor('fay', { name: 'Fay', ...by });
 await konnect.createTeam('den', { owner: 'fay', title: 'Den', ...by });
 const denTokens = { fay: await konnect.openSession('fay', { team: 'den', ...by }) };
+// Two more who sign in with the stub (a test's next sign-in, below), for the app's New team and
+// Delete account: Jo, a Konjir admin, so she makes teams, with a team of her own; and Ida, who
+// makes none, and owns nook with Cy in it, which keeps her account from being deleted until he is removed.
+for (const [id, name] of [['jo', 'Jo'], ['ida', 'Ida']] as const) {
+  await konnect.addActor(id, { name, ...by });
+  await konnect.linkIdentity(id, { provider: 'stub', subject: `stub-${id}`, login: id, name }, by);
+}
+await konnect.makeAdmin('jo', by);
+await konnect.createTeam('jos', { owner: 'jo', title: 'Jo\'s', ...by });
+await konnect.createTeam('nook', { owner: 'ida', title: 'Nook', ...by });
+await konnect.grant('nook', 'cy', 'write', by);
 
 const stub = new StubIdentity();
 stub.as = { subject: ann.subject, login: ann.login, name: ann.name };

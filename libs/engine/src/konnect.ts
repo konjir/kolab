@@ -4180,7 +4180,8 @@ export class Konnect {
    * konjir_list_my_teams, for a person's own session: every team they are a member of, by their
    * own access (chooseOptions', the sign-in page's list), by name, each with whether they own it (ownsTeam, as konjir_invite asks
    * it), whether the session works there now, and their own inbox there (inboxCounts); and the
-   * invitations waiting for them, oldest first. Every count is of the person's own unread, by their
+   * invitations waiting for them, oldest first; and whether they may make a team here
+   * (`makes_teams`: teamMakerRefusal). Every count is of the person's own unread, by their
    * own id, in a team they are a member of, so it tells nothing of any other team, nor of anyone
    * else's inbox. Refused to an agent, and to any sign-in but konnect's own, in a browser
    * (appSession).
@@ -4205,7 +4206,11 @@ export class Konnect {
     const teams = ids.map((team): MyTeam => ({
       team, owner: owned.has(team), current: team === s.team, ...inboxCounts(dms.get(team) ?? 0, counts.filter((c) => c.team_id === team)),
     }));
-    return { teams, invitations: invitations.map((i) => ({ team: i.team, invited_by: i.invited_by, invited_at: i.created_at })) };
+    return {
+      teams, invitations: invitations.map((i) => ({ team: i.team, invited_by: i.invited_by, invited_at: i.created_at })),
+      // Whether konjir_make_team would take them at all (teamMakerRefusal): the app offers New team only then.
+      makes_teams: !(await this.teamMakerRefusal(s.actor_id)),
+    };
   }
 
   /**

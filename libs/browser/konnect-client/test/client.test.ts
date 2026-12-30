@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { KonnectRefused, conversationPage, konnectApi, type ToolCaller } from '../src/index.ts';
+import { AccountDeletionBlocked, KonnectRefused, conversationPage, konnectApi, type ToolCaller } from '../src/index.ts';
 import { authedFetch } from '../src/mcp.ts';
 
 describe('calls', () => {
@@ -17,6 +17,34 @@ describe('calls', () => {
     expect((await k.whoami()).actor).toBe('ann');
     await expect(k.channelMessages('nope', { around: 'm1' })).rejects.toThrow(new KonnectRefused('no channel named nope'));
     expect(calls[1]).toStrictEqual({ name: 'konjir_list_channel_messages', arguments: { channel: 'nope', limit: 50, around: 'm1' } });
+  });
+
+  test('making a team names it; deleting an account names the account, and a refusal that says what blocks it carries each blocker, any other only konnect\'s words', async () => {
+    const calls: unknown[] = [];
+    const blocker = { name: 'hub', kind: 'team', reason: 'members', why: 'team hub is yours and has 3 other members' };
+    const answers: Awaited<ReturnType<ToolCaller['callTool']>>[] = [
+      { structuredContent: { team: 'annex' } },
+      { isError: true, content: [{ type: 'text', text: 'your account can\'t be deleted yet' }], structuredContent: { blocked: [blocker] } },
+      { isError: true, content: [{ type: 'text', text: 'name the account to delete' }] },
+      { structuredContent: { deleted: 'ann', left: ['ops'], erased: ['annex'], agents: 1, revoked: 1, ended: 2, devices: 0 } },
+    ];
+    const k = konnectApi({ callTool: async (req) => { calls.push(req); return answers.shift()!; } });
+    expect(await k.makeTeam('annex')).toStrictEqual({ team: 'annex' });
+    const blocked = await k.deleteMyAccount('ann').then(() => undefined, (e: unknown) => e);
+    expect(blocked).toBeInstanceOf(AccountDeletionBlocked);
+    expect(blocked).toBeInstanceOf(KonnectRefused);
+    expect((blocked as AccountDeletionBlocked).message).toBe('your account can\'t be deleted yet');
+    expect((blocked as AccountDeletionBlocked).blockers).toStrictEqual([blocker]);
+    const refused = await k.deleteMyAccount('an').then(() => undefined, (e: unknown) => e);
+    expect(refused).toBeInstanceOf(KonnectRefused);
+    expect(refused).not.toBeInstanceOf(AccountDeletionBlocked);
+    expect((await k.deleteMyAccount('ann')).erased).toStrictEqual(['annex']);
+    expect(calls).toStrictEqual([
+      { name: 'konjir_make_team', arguments: { name: 'annex' } },
+      { name: 'konjir_delete_my_account', arguments: { account: 'ann' } },
+      { name: 'konjir_delete_my_account', arguments: { account: 'an' } },
+      { name: 'konjir_delete_my_account', arguments: { account: 'ann' } },
+    ]);
   });
 
   test('Activity asks for a page of rows with their windows, from a cursor', async () => {

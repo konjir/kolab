@@ -9,6 +9,7 @@ import {
   type ActivityRow, type AgentConfig, type AgentNote, type AgentStatus, type AgentNoteLine, type AgentProfile, type AgentProfileLine, type Channel, type ChannelMessage, type ConfigVersion, type Conversation,
   type InvitationView, type Member, type Message, type MyTeams, type NotificationPrefs, type SearchResult, type TeamGuidance,
   type ProfileSchedule, type ChannelDeletion, type ChannelNameCheck, type ClearMark, type DeletedChannel,
+  type AccountDeleted, type AccountDeletionBlocker,
 } from '@konjir/types';
 import type { Item, ItemRead } from '@konjir/items';
 
@@ -21,11 +22,22 @@ export interface ToolCaller {
 
 export class KonnectRefused extends Error { override name = 'KonnectRefused'; }
 
+/**
+ * konjir_delete_my_account refused while something of the person's must be dealt with first: a
+ * team of theirs with other members, or an organization they alone own. `blockers` names each, for
+ * a screen to list in its own words; nothing was changed.
+ */
+export class AccountDeletionBlocked extends KonnectRefused {
+  override name = 'AccountDeletionBlocked';
+  constructor(message: string, readonly blockers: AccountDeletionBlocker[]) { super(message); }
+}
+
 export async function call<T>(client: ToolCaller, name: string, args: Record<string, unknown> = {}): Promise<T> {
   const r = await client.callTool({ name, arguments: args });
   if (r.isError) {
     const text = (r.content ?? []).map((c) => (c.type === 'text' ? c.text ?? '' : '')).join(' ').trim();
-    throw new KonnectRefused(text || `konnect refused ${name}`);
+    // What the refusal carried besides its words (an account deletion's blockers) is its cause.
+    throw new KonnectRefused(text || `konnect refused ${name}`, r.structuredContent === undefined ? undefined : { cause: r.structuredContent });
   }
   return r.structuredContent as T;
 }
@@ -150,6 +162,23 @@ export const konnectApi = (client: ToolCaller) => ({
   /** The invitation waiting for the person to `team`: accepted (they become a member) or declined. */
   acceptInvitation: (team: string) => call<{ team: string }>(client, 'konjir_accept_invitation', { team }),
   declineInvitation: (team: string) => call<{ declined: true }>(client, 'konjir_decline_invitation', { team }),
+  /** A new team named `name`, private and the person's (konnect's own sign-in only; only someone myTeams' `makes_teams` says may). A name that is taken or reserved is refused, in konnect's words. */
+  makeTeam: (name: string) => call<{ team: string }>(client, 'konjir_make_team', { name }),
+  /**
+   * Deletes the person's own account, for good, `account` their own name as they typed it
+   * (konnect's own sign-in only). Refused with AccountDeletionBlocked while something of theirs
+   * must be dealt with first; any other refusal is a KonnectRefused, as every call's.
+   */
+  deleteMyAccount: async (account: string): Promise<AccountDeleted> => {
+    try {
+      return await call<AccountDeleted>(client, 'konjir_delete_my_account', { account });
+    } catch (e) {
+      if (!(e instanceof KonnectRefused)) throw e;
+      // A refusal's result names what blocks it (structuredContent.blocked), which `call` leaves behind: asked for here.
+      const blocked = (e.cause as { blocked?: unknown } | undefined)?.blocked;
+      throw Array.isArray(blocked) && blocked.length ? new AccountDeletionBlocked(e.message, blocked as AccountDeletionBlocker[]) : e;
+    }
+  },
   // Who belongs to the team (member-tools.ts): the owner invites people by their GitHub usernames, lists and withdraws those invitations, and removes members.
   /** For the team's owner: invites GitHub accounts, by username. */
   invite: (accounts: string[]) => call<Invited>(client, 'konjir_invite', { accounts }),

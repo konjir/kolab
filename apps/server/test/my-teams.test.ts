@@ -189,6 +189,16 @@ test('konjir_accept_invitation, konjir_decline_invitation and konjir_make_team t
   expect((await tool(mcp, me, 'konjir_make_team', { name: 'carols' })).error).toMatch(/the team name carols is taken/);
   expect((await tool(mcp, me, 'konjir_make_team', { name: 'konjir-x' })).error).toMatch(/reserved/);
   expect((await tool(mcp, me, 'konjir_make_team', { name: 'Bad Name' })).error).toMatch(/can't be a team's name/);
+  // konjir_list_my_teams says whether he may make one, so the app offers it only then: where konnect is by invitation, only a Konjir admin.
+  expect((await tool(mcp, me, 'konjir_list_my_teams')).ok!.makes_teams).toBe(true);
+  konnect.selfRegistration.open = false;
+  expect((await tool(mcp, me, 'konjir_list_my_teams')).ok!.makes_teams).toBe(false);
+  expect((await tool(mcp, me, 'konjir_make_team', { name: 'acme-2' })).error).toMatch(/only a Konjir admin makes teams here/);
+  await konnect.makeAdmin('bob', { by: 'admin' });
+  expect((await tool(mcp, me, 'konjir_list_my_teams')).ok!.makes_teams).toBe(true);
+  expect((await tool(mcp, me, 'konjir_make_team', { name: 'acme-2' })).ok).toMatchObject({ team: 'acme-2' });
+  await konnect.removeAdmin('bob', { by: 'admin', breakGlass: true });
+  konnect.selfRegistration.open = true;
 
   // Refused to an agent, a hand-issued session and the CLI's sign-in, each saying so, and nothing changes.
   await konnect.addOwnAgent('bob', 'bot');
@@ -278,6 +288,7 @@ test('konjir_list_my_teams: every team the person is a member of, with their own
       { team: 'bobs', kolab: 'bobs', role: 'product', owner: true, current: true, unread: 0, unread_more: false, mentions: 0, mentions_more: false, badge: 0 },
     ],
     invitations: [],
+    makes_teams: true,
   });
   // The same numbers as Bob's answers in each team, read by a session of his there.
   const inAnns = await konnect.openSession('bob', { team: 'anns' });

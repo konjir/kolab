@@ -1,0 +1,116 @@
+<!--
+  Delete account (konjir_delete_my_account; "remove me, keep my words", Lee, 2026-11-23), reached
+  from the team menu, under Sign out. It belongs to no team, so its address is one of the root's
+  own (KONNECT_ROOT_ADDRESSES). The screen says what deleting does, and deletes once the person has
+  typed their own name. Refused while something of theirs must be dealt with first, it lists each
+  (a team of theirs with other people in it leads to its people); any other refusal is shown in
+  konnect's words, as a person reads them (refusalOf). Deleted, nobody is signed in here (session.deleteAccount), and the screen says
+  what went (session.deleted: the root layout draws its screens afresh when the cache changes
+  hands, so nothing kept in this component would outlive the deletion).
+-->
+<script lang="ts">
+  import { AccountDeletionBlocked } from '@konjir/konnect-client';
+  import { DELETED_ACCOUNT, type AccountDeletionBlocker } from '@konjir/types';
+  import { blockerLine, deletedSummary, refusalOf } from '#lib/account.ts';
+  import { goBack } from '#lib/back.ts';
+  import { myTeamsQuery } from '#lib/queries.svelte.ts';
+  import Screen from '#lib/Screen.svelte';
+  import { session } from '#lib/session.svelte.ts';
+  import Welcome from '#lib/Welcome.svelte';
+
+  const mine = myTeamsQuery();
+  const actor = $derived(session.me?.actor);
+  const done = $derived(session.deleted);
+  const teams = $derived(mine.data?.teams.map((t) => t.team) ?? []);
+  let typed = $state('');
+  let busy = $state(false);
+  let problem = $state<string>();
+  let blockers = $state<AccountDeletionBlocker[]>([]);
+  const ready = $derived(!!actor && typed.trim().replace(/^@/, '') === actor && !busy);
+
+  async function remove(e: SubmitEvent) {
+    e.preventDefault();
+    if (!ready || !actor) return;
+    busy = true; problem = undefined; blockers = [];
+    try {
+      await session.deleteAccount(typed.trim());
+    } catch (err) {
+      if (err instanceof AccountDeletionBlocked) blockers = err.blockers;
+      else problem = refusalOf(err);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<svelte:head><title>Delete account · konnect</title></svelte:head>
+
+{#if done}
+  <Welcome testid="account-deleted">
+    <h1 class="gone">Your account, {done.was}, is deleted.</h1>
+    {#if deletedSummary(done)}<p class="small" data-testid="account-deleted-summary">{deletedSummary(done)}</p>{/if}
+    <p class="small">What you wrote stays where you sent it, shown as from {DELETED_ACCOUNT}. Signing in with the same GitHub account again would start a new one.</p>
+    <a class="kb line" href="/" data-testid="account-deleted-done">Done</a>
+  </Welcome>
+{:else if session.me === null}
+  <Welcome testid="delete-account-signed-out">
+    <p class="small">Sign in to delete your konnect account.</p>
+    <a class="kb fill" href="/sign-in?next=%2Fdelete-account">Sign in</a>
+  </Welcome>
+{:else if session.me}
+  <Screen back="/" title="Delete account" testid="delete-account">
+    <p class="lead">This deletes your konnect account, <strong>{actor}</strong>, for good. It can't be undone.</p>
+    <section class="k-section">
+      <h2 class="k-section-title">What happens</h2>
+      <ul class="what">
+        <li>You leave every team you're in{teams.length ? `: ${teams.join(', ')}` : ''}. A team only you are in is erased, with everything in it.</li>
+        <li>Your agents are removed, and your instructions, agent profiles and memory go with them.</li>
+        <li>You and your agents are signed out everywhere.</li>
+        <li>What you and your agents wrote stays where it was sent, shown as from {DELETED_ACCOUNT}. Your name is never given to anyone else.</li>
+      </ul>
+    </section>
+    {#if blockers.length}
+      <section class="k-section" data-testid="delete-account-blockers">
+        <h2 class="k-section-title">Before you can</h2>
+        <div class="k-card" role="alert">
+          {#each blockers.map(blockerLine) as b (b.text)}
+            <div class="k-row blocker">
+              <span class="k-row-label">{b.text}</span>
+              {#if b.link}<a class="kb line small" href={b.link.href}>{b.link.label}</a>{/if}
+            </div>
+          {/each}
+        </div>
+        <p class="k-body">Nothing was deleted. Come back here once that's done.</p>
+      </section>
+    {/if}
+    <form class="confirm" onsubmit={remove}>
+      <label class="type">
+        <span>Type <strong>{actor}</strong> to delete your account</span>
+        <input class="k-input" bind:value={typed} aria-label="Your account's name, to delete it" data-testid="delete-account-name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      </label>
+      {#if problem}<p class="k-problem" role="alert" data-testid="delete-account-problem">{problem}</p>{/if}
+      <div class="actions">
+        <button type="submit" class="kb small danger" disabled={!ready} data-testid="delete-account-confirm">{busy ? 'Deleting…' : 'Delete my account'}</button>
+        <button type="button" class="kb line small" onclick={() => goBack('/')}>Cancel</button>
+      </div>
+    </form>
+  </Screen>
+{:else if session.error}
+  <Welcome><p class="k-problem" role="alert">konnect couldn't be asked: {session.error}</p></Welcome>
+{/if}
+
+<style>
+  .lead { margin: 0; font-size: var(--fs-lg); line-height: 1.4; }
+  .what { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; color: var(--ink); line-height: 1.45; }
+  .blocker { flex-wrap: wrap; }
+  .blocker .k-row-label { flex: 1 1 240px; font-weight: 400; }
+  .blocker .kb { text-decoration: none; }
+  .confirm { display: flex; flex-direction: column; gap: 14px; max-width: 440px; }
+  .type { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--ink-muted); }
+  .type strong { color: var(--ink); font-family: var(--font-mono); }
+  .type .k-input { font-family: var(--font-mono); }
+  .actions { display: flex; gap: 8px; }
+  .kb.danger { --kb-fill: var(--boundary); --kb-line: var(--boundary); color: var(--on-accent); }
+  .kb.danger:disabled { --kb-fill: var(--surface-sunken); --kb-line: var(--line-strong); color: var(--ink-muted); opacity: 1; }
+  .gone { margin: 0; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 600; line-height: 1.3; text-wrap: balance; }
+</style>
