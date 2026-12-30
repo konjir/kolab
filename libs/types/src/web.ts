@@ -12,5 +12,3 @@ export interface WebMe {
 }
 
 export interface WebSignIn { token: string }
-/** An error the API returns: an HTTP status with this body. */
-export interface WebError { error: string; message: string }

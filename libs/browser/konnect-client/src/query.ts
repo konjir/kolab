@@ -1,6 +1,5 @@
 /**
- * The server cache and live updates, for TanStack Query 6 for Svelte (runes), as
- * apps/konnect-mobile/src/team/live.tsx and hooks.ts have them for React:
+ * The server cache and live updates, for TanStack Query 6 for Svelte (runes):
  *
  * - The cache holds what konnect said, per team: every query key starts with the team's name.
  * - It is kept in IndexedDB (idbPersister), so the last of everything shows at once and offline;

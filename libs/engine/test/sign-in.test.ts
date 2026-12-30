@@ -222,7 +222,6 @@ test('an access token is a session token that expires; refreshing rotates both t
   expect(await konnect.sessionOpen(t.accessToken)).toBe(false);
   expect(await rejection(konnect.sessionTeam(t.accessToken))).toMatch(/no open session/);
   expect((await konnect.sessionInfo(r.accessToken)).session).toBe(t.session);
-  expect(await konnect.liveSessions([t.session])).toStrictEqual(new Set([t.session]));
 
   // Expired: neither konnect nor row-level security lets it in.
   await konnect.db.query(`update session set expires_at = now() - interval '1 second' where id = $1`, [t.session]);
@@ -234,8 +233,6 @@ test('an access token is a session token that expires; refreshing rotates both t
     return (await tx.query<{ team: string | null; actor: string | null }>(`select kj_session_team() as team, kj_session_actor() as actor`)).rows[0];
   });
   expect(asAgent).toStrictEqual({ team: null, actor: null });
-  // But the session lives on, for its streams and its refresh.
-  expect(await konnect.liveSessions([t.session])).toStrictEqual(new Set([t.session]));
 });
 
 test('a refresh token is used once: again before its successor is used, for up to refreshRetryS, it gets the same answer while that is still the grant\'s, refused otherwise; again after its successor is used, or later, is a replay, which revokes the grant and ends its session', async () => {

@@ -36,12 +36,6 @@ import { artifactPurgeHook } from './artifacts/index.js';
 import { uploadPurgeHook } from './uploads/index.js';
 import { Origin } from './blob-store.js';
 
-/**
- * Whether `spec` names an npm package at one exact version (`@konjir/konnect@1.2.3`, `team@1.2.3-rc.1`):
- * what `npx` may be told to run (W3.7). A bare name or a range would run whatever is published under it next.
- */
-export const isPinnedNpmSpec = (spec: string) => /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*@(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/.test(spec);
-
 export interface KonnectServerModuleOptions extends ServerOptions {
   konnect: Konnect;
   /** The one public hostname a TLS proxy serves it on (e.g. konnect.konjir.com). */
@@ -56,8 +50,6 @@ export interface KonnectServerModuleOptions extends ServerOptions {
   identity?: IdentityProvider | IdentityProvider[];
   /** Whether the web interface still takes a pasted session token: by default, only when there is no identity provider. */
   webTokenSignIn?: boolean;
-  /** The published konnect CLI's npm spec, pinned to an exact version (KONJIR_CLI_NPM_SPEC, W3.7). */
-  cliNpmSpec?: string;
   /** Push notifications to konnect's app (S4): off without an Expo access token. */
   push?: PushOptions;
   /** As OAuthOptions.trustProxy (KONJIR_TRUST_PROXY). */
@@ -95,8 +87,7 @@ export class KonnectServerModule implements NestModule {
   }
 
   static register(options: KonnectServerModuleOptions): DynamicModule {
-    const { konnect, publicHost, webVersionsPollMs, identity, webTokenSignIn, cliNpmSpec, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, pins: givenPins, origin = new Origin(), ...serverOptions } = options;
-    if (cliNpmSpec !== undefined && !isPinnedNpmSpec(cliNpmSpec)) throw new Error(`KONJIR_CLI_NPM_SPEC is a package pinned to an exact version, such as @konjir/konnect@1.2.3, not ${JSON.stringify(cliNpmSpec)}`);
+    const { konnect, publicHost, webVersionsPollMs, identity, webTokenSignIn, push, trustProxy, artifacts: givenArtifacts, uploads: givenUploads, pins: givenPins, origin = new Origin(), ...serverOptions } = options;
     const handIssuedTokens = serverOptions.handIssuedTokens !== false;
     const identities = identity === undefined ? [] : Array.isArray(identity) ? identity : [identity];
     const ids = identities.map((i) => i.id);
@@ -144,7 +135,7 @@ export class KonnectServerModule implements NestModule {
           useValue: {
             adminToken: serverOptions.adminToken, publicHost, trustProxy, versionsPollMs: webVersionsPollMs,
             // One button on the web page, which leads to konnect's own sign-in page, where each provider has its own.
-            tokenSignIn: webTokenSignIn ?? !identities.length, identityLabel: identities.length ? identities.map((i) => i.label).join(' or ') : undefined, handIssuedTokens, cliNpmSpec,
+            tokenSignIn: webTokenSignIn ?? !identities.length, identityLabel: identities.length ? identities.map((i) => i.label).join(' or ') : undefined, handIssuedTokens,
             // How long a grant lasts past its last refresh: the refresh token's cookie lasts as long.
             grantTtlS: () => konnect.oauth.refreshTtlS,
           },

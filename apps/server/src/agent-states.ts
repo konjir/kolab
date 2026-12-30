@@ -73,7 +73,6 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
     if (state === 'gone') return this.forget(session);
     if (!(AGENT_STATES as readonly string[]).includes(state)) throw new LimitError(`state is one of ${[...AGENT_STATES, 'gone'].join(', ')}`);
     // Counted as message text is, by code point; control characters would break a list's line.
-    // eslint-disable-next-line no-control-regex
     const words = note?.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
     // With any other state a note is dropped, whatever its length.
     const kept = words && (state === 'blocked' || state === 'failed') ? words : undefined;
@@ -162,7 +161,6 @@ export class AgentStates implements OnModuleInit, OnModuleDestroy {
 
 const memberKey = (team: string, actor: string) => `${team}\n${actor}`;
 /** A word an agent said of what it started with, on one line, or null. */
-// eslint-disable-next-line no-control-regex
 const word = (w: string | null | undefined) => (typeof w === 'string' && w.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()) || null;
 /** What a session said it started with, each part that is missing null. */
 const runsOf = (r: Partial<AgentRuns>): AgentRuns => ({

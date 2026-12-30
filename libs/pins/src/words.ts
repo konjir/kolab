@@ -18,7 +18,6 @@ export class PinWordsError extends Error {
 export function labelOf(given: unknown): string | null {
   if (given === null || given === undefined) return null;
   if (typeof given !== 'string') throw new PinWordsError('a label is text');
-  // eslint-disable-next-line no-control-regex
   const line = given.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!line) return null;
   const n = [...line].length;

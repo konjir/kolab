@@ -170,17 +170,6 @@ export function storedName(given: string): string {
  */
 export const printable = (text: string): string => String(text).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => (c === '\n' ? '\n' : '?'));
 
-/** One line per member: name, kind, connected or not. */
-export function formatMembers(members: Member[]): string {
-  const rows = members.map((m) => [
-    `${printable(shownName(m))}${m.you ? ' (you)' : ''}`,
-    printable(m.kind),
-    m.kind === 'agent' ? stateWord(m) : m.here ? 'connected' : '',
-  ]);
-  const width = Math.max(0, ...rows.map((r) => r[0].length)) + 2;
-  return rows.map((r) => `${r[0].padEnd(width)}${r[1].padEnd(8)}${r[2]}`.trimEnd()).join('\n');
-}
-
 /** A member as `--json` gives one: always by the name konnect shows. */
 export function memberJson(m: Member): { name: string; kind: string; owner: string | null; connected: boolean; state?: AgentState | null; you?: true } {
   return { name: shownName(m), kind: m.kind, owner: m.owner, connected: m.here, ...(m.kind === 'agent' && m.state !== undefined ? { state: m.state } : {}), ...(m.you ? { you: true as const } : {}) };

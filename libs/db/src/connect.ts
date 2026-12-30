@@ -291,7 +291,6 @@ class PGliteConnection implements DatabaseConnection {
     return { rows: r.rows, numAffectedRows: affected(r.affectedRows) };
   }
 
-  // eslint-disable-next-line require-yield
   async *streamQuery<R>(): AsyncIterableIterator<QueryResult<R>> {
     throw new Error('PGlite connections do not stream');
   }

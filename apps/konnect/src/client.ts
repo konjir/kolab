@@ -450,11 +450,6 @@ export class TeamClient {
     return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}/share`, { method: 'POST', json: { public: isPublic, ...(version ? { version } : {}) } });
   }
 
-  /** POST …/:id/edit: who may add versions. */
-  setArtifactEdit(id: string, edit: 'maker' | 'members') {
-    return this.artifactHttp<ArtifactView>(`/${encodeURIComponent(id)}/edit`, { method: 'POST', json: { edit } });
-  }
-
   /** DELETE …/:id: every version of it, for everyone. */
   deleteArtifact(id: string) {
     return this.artifactHttp<{ deleted: string; title: string }>(`/${encodeURIComponent(id)}`, { method: 'DELETE' });

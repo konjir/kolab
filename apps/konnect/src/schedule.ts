@@ -287,7 +287,6 @@ export const localZone = (): string => { try { return Intl.DateTimeFormat().reso
  * standard error, Codex's queue, OpenCode's prompt): no control character but a new line and a
  * tab, and no `<`, `>` or `&` as themselves, so it closes no tag.
  */
-// eslint-disable-next-line no-control-regex
 export const cleaned = (text: string) => escapeTags(text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''));
 
 /** Whose profile it is and who last wrote it, for the notice. */

@@ -261,7 +261,6 @@ export function teamConnections(url: string, tokensFor: (team: string) => TokenS
     },
   };
 }
-export type TeamConnections = ReturnType<typeof teamConnections>;
 
 /**
  * Keeps a `subscriptions/listen` stream open on the person's own resources (whoami's `subscribe`,

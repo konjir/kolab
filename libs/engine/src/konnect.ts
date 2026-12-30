@@ -2006,18 +2006,6 @@ export class Konnect {
   }
 
   /**
-   * Which of the sessions with these ids are still open, in one query, whatever their access
-   * tokens' expiry: a grant's session lives until it ends or its grant lapses (D55). A listen
-   * stream lives as long as its session (D41).
-   */
-  async liveSessions(ids: string[]): Promise<Set<string>> {
-    if (!ids.length) return new Set();
-    const r = await this.db.query<{ id: string }>(
-      `select s.id from session s left join oauth_grant g on g.id = s.grant_id where s.id = any($1) and ${OPEN_SESSION}`, [ids]);
-    return new Set(r.rows.map((x) => x.id));
-  }
-
-  /**
    * The session a bearer token reaches now: its id (the key whoami and events name it by), when
    * its token expires (a hand-issued one when the session does, W2.22), and its actor and the
    * actor's kind, or undefined. `admin` says whether the session runs the admin verbs (W2.22, D69, D111): only a
@@ -2589,7 +2577,7 @@ export class Konnect {
       if (!k.archived) teams.push({ id, title: k.title, access: await accessIn(this.db, person, id) });
     }
     const agents = (await this.listActors({ owner: person })).map((a) => a.id);
-    // Open as liveSessions counts it: not ended, and its grant, if any, neither revoked nor lapsed.
+    // Open: not ended, and its grant, if any, neither revoked nor lapsed.
     const open = agents.length ? (await this.db.query<{ actor_id: string; client_id: string | null }>(
       `select s.actor_id, g.client_id from session s left join oauth_grant g on g.id = s.grant_id
         where s.actor_id = any($1) and ${OPEN_SESSION}`,
@@ -8437,7 +8425,6 @@ const readersOf = (members: { id: string; kind: ActorKind; owner_id: string | nu
 /** The line an agent gave with blocked or failed, fit for a push: on one line, with no character that hides or reorders text (zero-width and bidirectional controls), at most MAX_AGENT_STATE_NOTE characters; undefined when it says nothing. */
 const stateNote = (note: unknown): string | undefined => {
   if (typeof note !== 'string') return undefined;
-  // eslint-disable-next-line no-control-regex
   const line = [...note.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g, '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()].slice(0, MAX_AGENT_STATE_NOTE).join('');
   return line || undefined;
 };

@@ -29,7 +29,6 @@ import { clientAddress } from './oauth/oauth.controller.js';
 
 export { INSTRUCTIONS } from './instructions.js';
 export { answersUri, uriOf } from './uris.js';
-export { isPinnedNpmSpec } from './konnect-server.module.js';
 // konnect's JSON log lines (P11, D68), for `konnect-server`'s own lines: the CLI loads the server, never the library.
 export { log } from '@konjir/log';
 export { JsonNestLogger, serverErrors } from './json-logger.js';
@@ -107,8 +106,6 @@ export async function startServer(opts: {
   webTokenSignIn?: boolean;
   /** Whether hand-issued session tokens still work beside OAuth's (true by default, during the transition). */
   handIssuedTokens?: boolean;
-  /** The published konnect CLI's npm spec, pinned to an exact version (KONJIR_CLI_NPM_SPEC, W3.7). */
-  cliNpmSpec?: string;
   /** False: apply no migration to its own konnect's database, and refuse one that needs any (W2.24). True by default. */
   migrate?: boolean;
   /** False: its own konnect runs no outbox worker, so it never claims or runs a job (W2.24). True by default. */
@@ -176,7 +173,7 @@ export async function startServer(opts: {
       artifacts, uploads, pins, origin,
       konnect, adminToken: opts.adminToken, publicHost: opts.publicHost, webVersionsPollMs: opts.webVersionsPollMs,
       identity: opts.identity, webTokenSignIn: opts.webTokenSignIn, handIssuedTokens: opts.handIssuedTokens,
-      cliNpmSpec: opts.cliNpmSpec, agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
+      agentStateClock: opts.agentStateClock, clientLog: opts.clientLog, trustProxy,
       // Push off is said in konnect's own log, by a server that logs (konnect-server gives a clientLog), never by a test's.
       push,
     }),

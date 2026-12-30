@@ -18,7 +18,6 @@ const was = JSON.parse(readFileSync(file, 'utf8'));
 const now = {};
 for (const job of jobs) {
   let root;
-  // eslint-disable-next-line no-control-regex
   for (const line of gh('api', '--allow-escape-sequences', `${repo}/jobs/${job.id}/logs`).replace(/\x1b\[[0-9;]*m/g, '').split('\n')) {
     const project = /> nx run ([^:\s]+):test/.exec(line);
     if (project) { root = roots[project[1]]; continue; }

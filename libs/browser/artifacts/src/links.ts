@@ -1,5 +1,5 @@
 /**
- * Artifacts' addresses in konnect's app, and the cards messages carry.
+ * Artifacts' addresses in konnect's app.
  *
  * A message refers to an artifact by its app link, `<origin>/<team>/artifacts/<id>[?v=<n>]`
  * (`@konjir/artifacts/kinds`' ARTIFACT_LINK). The server's own card ends a message as
@@ -12,10 +12,6 @@
  * (`?artifact=<id>&v=<n>`); on a phone, and in a new tab, at its own page, `/<team>/artifacts/<id>`,
  * which is the address its link has.
  */
-import { ARTIFACT_LINK } from '@konjir/artifacts/kinds';
-
-/** An artifact a message refers to: its team, its id, and the version, or null for the latest. */
-export interface ArtifactRef { team: string; id: string; version: number | null }
 
 const seg = encodeURIComponent;
 
@@ -61,38 +57,4 @@ export function panelOf(url: Where): { id: string; version: number | null } | un
 export function versionOf(v: string | null | undefined): number | null {
   const n = Number(v);
   return v && Number.isInteger(n) && n > 0 ? n : null;
-}
-
-/**
- * The artifact a message refers to, in `team`, and the message's words without its card's lines.
- * Undefined when it refers to none, or to one of another team, which stay links. With `origin`,
- * only a link to that origin (or with none) counts. The app gives none: the server writes links
- * at its public address, which a page may be served under another name for (`vite dev`, a test's
- * localhost), and a link to another installation's is answered 404 here, and drawn as gone.
- */
-export function artifactInMessage(text: string, team: string, origin?: string): { ref: ArtifactRef; words: string } | undefined {
-  const all = new RegExp(ARTIFACT_LINK.source, 'g');
-  for (const m of text.matchAll(all)) {
-    const at = m[0];
-    const hasOrigin = /^https?:\/\//.test(at);
-    if (hasOrigin && origin !== undefined && !at.startsWith(`${origin}/`)) continue;
-    if (!hasOrigin && m.index! > 0 && !/\s/.test(text[m.index! - 1]!)) continue;
-    if (m[1] !== team) continue;
-    const ref: ArtifactRef = { team: m[1], id: m[2]!, version: m[3] ? Number(m[3]) : null };
-    return { ref, words: withoutCard(text, m.index!, at.length) };
-  }
-  return undefined;
-}
-
-/** The text without the link at `index` when it stands on a line of its own, nor the server's `📎` line above it. */
-function withoutCard(text: string, index: number, length: number): string {
-  const start = text.lastIndexOf('\n', index - 1) + 1;
-  const endAt = text.indexOf('\n', index + length);
-  const end = endAt < 0 ? text.length : endAt;
-  // Inside a sentence: the words stay as they are.
-  if (text.slice(start, index).trim() || text.slice(index + length, end).trim()) return text.trim();
-  const head = start > 0 ? text.slice(0, start - 1).split('\n') : [];
-  if (head.length && head.at(-1)!.trimStart().startsWith('📎')) head.pop();
-  const tail = endAt < 0 ? '' : text.slice(end + 1);
-  return [...head, ...(tail ? [tail] : [])].join('\n').trim();
 }

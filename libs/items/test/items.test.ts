@@ -3,7 +3,7 @@
 // searches and reads dispatched to each kind's provider. The providers here are fakes; the
 // server's tests run the real ones.
 import { expect, test } from '@jest/globals';
-import { CHANNEL_KIND, channelTagsIn, Items, ItemKinds, LINK_MAX, markdownRef, type Item, type ItemProvider } from '../src/index.js';
+import { CHANNEL_KIND, Items, ItemKinds, LINK_MAX, markdownRef, type Item, type ItemProvider } from '../src/index.js';
 
 // As @konjir/artifacts/kinds and @konjir/uploads/links have them.
 const ARTIFACT = { kind: 'artifact', link: /(?:https?:\/\/[^\s/]+)?\/([a-z0-9][a-z0-9-]{0,39})\/artifacts\/([0-9A-HJKMNP-TV-Z]{26})(?:\?v=(\d{1,6}))?/ };
@@ -55,12 +55,6 @@ test('scanning a message finds every reference of every kind, in order: in a sen
   // An upload's link in a markdown link keeps its name, not the `)`.
   expect(kinds().scan(`[log](${O}/hub/uploads/${U}/a.log)`, at).map((r) => r.link)).toStrictEqual([`${O}/hub/uploads/${U}/a.log`]);
   expect(kinds().scan('', at)).toStrictEqual([]);
-});
-
-test('a channel\'s name in a message: #name, once each, never inside a word or a link', () => {
-  expect(channelTagsIn('ship it in #deploy, then #general (#deploy again) a#b /x#y &#35; #Caps #ok-2')).toStrictEqual([
-    { name: 'deploy', index: 11 }, { name: 'general', index: 25 }, { name: 'ok-2', index: 71 },
-  ]);
 });
 
 test('kinds are registered once each, in order', () => {

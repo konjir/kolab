@@ -201,20 +201,10 @@ export function saidChange(file: string, now: AgentConfig) {
 }
 
 /**
- * Reads what the agent runs under now, and gives the notice when it changed from what is kept in
- * `file`. Nothing is marked: `saidChange` does that, once the agent has been told. A service that
- * can't be asked, or keeps no instructions yet, gives none.
- */
-export async function lookForChange(c: TeamClient, label: string, named: string | undefined, file: string): Promise<{ notice: string; now: AgentConfig } | undefined> {
-  const looked = await lookNow(c, label, named, file);
-  return looked?.notice ? { notice: looked.notice, now: looked.now } : undefined;
-}
-
-/**
- * What the agent runs under now, with the notice when it changed from what is kept in `file`: the
- * same look as `lookForChange`, for one who wants what was read either way (its schedules, which
- * are followed as they are now whether or not the agent has been told). Undefined when the service
- * can't be asked or keeps none.
+ * What the agent runs under now, with the notice when it changed from what is kept in `file`, for
+ * one who wants what was read either way (its schedules, which are followed as they are now whether
+ * or not the agent has been told). Nothing is marked: `saidChange` does that, once the agent has
+ * been told. Undefined when the service can't be asked or keeps none.
  */
 export async function lookNow(c: TeamClient, label: string, named: string | undefined, file: string): Promise<{ now: AgentConfig; notice?: string } | undefined> {
   let now: AgentConfig;

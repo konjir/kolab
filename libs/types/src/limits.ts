@@ -217,8 +217,6 @@ export const AGENT_STATES = ['idle', 'working', 'blocked', 'failed', 'running'] 
 export type AgentState = typeof AGENT_STATES[number];
 export const SAID_STATES = [...AGENT_STATES, 'gone'] as const;
 export type SaidState = typeof SAID_STATES[number];
-/** The states that need the agent's owner: nothing more happens in that harness until they act. */
-export const AGENT_STATES_NEEDING_OWNER = ['blocked', 'failed'] as const;
 /** The longest note a session says with its state (what it waits for, or how it failed), in characters. Only its owner is shown it. */
 export const MAX_AGENT_STATE_NOTE = 200;
 /** The most characters of each word an agent says of what it started with (konjir_say_state's runs): a profile's name, a harness and its version, a machine, konnect's version. */
@@ -285,4 +283,3 @@ export const CONFIG_REMOVED_KEPT_DAYS = 30;
 export const CONFIG_CHANGES_AT_ONCE = 50;
 /** A profile's fields: what a version keeps, and what putting one back writes. */
 export const PROFILE_FIELDS = ['purpose', 'instructions', 'act_for', 'directed_by', 'wake_on', 'permissions', 'schedules', 'mcp', 'models'] as const;
-export type ProfileField = typeof PROFILE_FIELDS[number];

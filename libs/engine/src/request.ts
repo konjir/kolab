@@ -108,9 +108,6 @@ export class Requests {
     return out;
   }
 
-  /** Whether a request's note is serving here. */
-  get inRequest(): boolean { return this.notes.getStore()?.serving ?? false; }
-
   /**
    * The session `key` reaches: from the request's note when this request has looked it up already,
    * otherwise by `read`, which the note then keeps (a failed read is not kept). Outside a request,

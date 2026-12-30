@@ -40,9 +40,6 @@ export interface Item {
   pending?: true;
 }
 
-/** What a reference is, for the session reading it. */
-export type ItemState = 'ok' | 'forbidden' | 'gone' | 'unknown';
-
 /**
  * One reference read (konjir_read_items): the item, or why there is none. `forbidden`: it is
  * there, in a conversation the reader can't read, and nothing more is said of it; `gone`: it was
@@ -104,21 +101,6 @@ export const CHANNEL_KIND: ItemKind = { kind: 'channel', link: CHANNEL_LINK, tag
 
 /** A channel's app path. */
 export const channelPath = (team: string, name: string) => `/${encodeURIComponent(team)}/c/channel/${encodeURIComponent(name)}`;
-
-/**
- * Every `#name` a text says, in order, each once: a channel's name, when the team has one so
- * called. One inside a word or a link (`a#b`, `/x#y`, `&#35;`) isn't.
- */
-export function channelTagsIn(text: string): { name: string; index: number }[] {
-  const out: { name: string; index: number }[] = [];
-  const seen = new Set<string>();
-  for (const m of text.matchAll(/(^|[^\w&/#])#([a-z0-9][a-z0-9-]{0,39})(?![\w-])/g)) {
-    if (seen.has(m[2]!)) continue;
-    seen.add(m[2]!);
-    out.push({ name: m[2]!, index: m.index! + m[1]!.length });
-  }
-  return out;
-}
 
 /** A title as a markdown link's label: one line, its brackets and backslashes escaped. */
 export const labelOf = (title: string) => title.replace(/[\r\n]+/g, ' ').replace(/[\\[\]]/g, (c) => `\\${c}`);

@@ -126,7 +126,3 @@ export function sizeOf(bytes: number): string {
  * with `?v=<n>` for a version. The app draws a card for one; anything else reads it as a link.
  */
 export const ARTIFACT_LINK = /(?:https?:\/\/[^\s/]+)?\/([a-z0-9][a-z0-9-]{0,39})\/artifacts\/([0-9A-HJKMNP-TV-Z]{26})(?:\?v=(\d{1,6}))?/;
-export function artifactLinkIn(text: string): { team: string; id: string; version: number | null } | undefined {
-  const m = ARTIFACT_LINK.exec(text);
-  return m ? { team: m[1], id: m[2], version: m[3] ? Number(m[3]) : null } : undefined;
-}
