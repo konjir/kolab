@@ -3,8 +3,8 @@
   import '@konjir/browser-ui/base.css';
   import '@konjir/browser-artifacts/artifacts.css';
   import '../app.css';
-  import { onMount } from 'svelte';
-  import { afterNavigate } from '$app/navigation';
+  import { onMount, untrack } from 'svelte';
+  import { afterNavigate, goto } from '$app/navigation';
   import { page, updated } from '$app/state';
   import { Horizon, theme } from '@konjir/browser-ui';
   import { PERSIST } from '@konjir/konnect-client/query';
@@ -35,6 +35,12 @@
     for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) { m.content = surface; m.removeAttribute('media'); }
   });
   afterNavigate(({ from }) => navigated(from?.url));
+  // An account deleted while its person had gone on to another screen (the request can't be called
+  // back): they are brought to Delete account's last screen, the only one that says so. Once, as it
+  // happens: where they go from there is theirs.
+  $effect(() => {
+    if (session.deleted && untrack(() => page.url.pathname) !== '/delete-account') void goto('/delete-account', { replace: true });
+  });
   onMount(() => {
     void session.check();
     badge.opened();

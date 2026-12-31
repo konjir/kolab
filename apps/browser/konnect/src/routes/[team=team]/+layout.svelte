@@ -74,9 +74,11 @@
   });
   // Nobody signed in (none ever, or the session gone, say after the server forgot it): a team's
   // queries never run, so its screens would say "Reading…" for good. To sign in, then back here.
-  // A session that ended while in use says so instead (the root layout's notice).
+  // A session that ended while in use says so instead (the root layout's notice), and an account
+  // deleted from here has Delete account's last screen to read.
   $effect(() => {
     if (session.me !== null || session.ended) return;
+    if (session.deleted) return void goto('/delete-account', { replace: true });
     void goto(`/sign-in?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
   });
   // Artifacts: what the module needs of the app, and the desk's panel.

@@ -320,6 +320,20 @@ test('whatever else the erase can\'t remove, the person is told nothing changed,
   expect(await k.sessionOpen(bo.access)).toBe(true);
 });
 
+
+test('a failure that is the moment\'s, not theirs (a deadlock with another write, say), asks only for another try', async () => {
+  const { k, bo } = await world();
+  await k.db.exec(`create function test_deadlock() returns trigger language plpgsql as $$ begin raise exception 'deadlock detected' using errcode = '40P01'; end $$;
+    create trigger test_deadlock before delete on team for each row execute function test_deadlock()`);
+  const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  let e: string;
+  try { e = await rejection(k.deleteOwnAccount(bo.access, 'bo')); } finally { spy.mockRestore(); }
+  expect(e).toBe('TenancyError: your account couldn\'t be deleted just now: konnect\'s database was busy. Nothing was changed; try again');
+  // Nothing changed: Bo is who he was, and his team is there.
+  expect((await k.db.query(`select 1 from team where id = 'bos'`)).rows).toHaveLength(1);
+  expect((await k.db.query(`select 1 from account where id = 'bo' and archived_at is null`)).rows).toHaveLength(1);
+});
+
 test('an organization they alone own blocks while it has other members, owns live agents, or has a live team anyone else is in; else its teams only they are in go, and it is archived for good', async () => {
   const { k, bo } = await world();
   await k.addOrganization('acme');

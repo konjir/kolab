@@ -6,7 +6,11 @@
   (a team of theirs with other people in it leads to its people); any other refusal is shown in
   konnect's words, as a person reads them (refusalOf). Deleted, nobody is signed in here (session.deleteAccount), and the screen says
   what went (session.deleted: the root layout draws its screens afresh when the cache changes
-  hands, so nothing kept in this component would outlive the deletion).
+  hands, so nothing kept in this component would outlive the deletion). Once asked, the deletion
+  can't be called back, so there is no leaving by Cancel while it is; someone who leaves another way
+  is brought back here to read what happened (the root layout). A request that got no answer may
+  have deleted the account all the same: the screen says so, and says so still once konnect ends
+  the session (session.deletionUnsure), which is what a deletion does.
 -->
 <script lang="ts">
   import { AccountDeletionBlocked, KonnectRefused } from '@konjir/konnect-client';
@@ -27,6 +31,9 @@
   let problem = $state<string>();
   let blockers = $state<AccountDeletionBlocker[]>([]);
   const ready = $derived(!!actor && typed.trim().replace(/^@/, '') === actor && !busy);
+  // The deleted screen replaces the button that held the focus: its heading takes it, so it is read out.
+  let gone = $state<HTMLHeadingElement>();
+  $effect(() => { gone?.focus(); });
 
   async function remove(e: SubmitEvent) {
     e.preventDefault();
@@ -49,17 +56,23 @@
 
 {#if done}
   <Welcome testid="account-deleted">
-    <h1 class="gone">Your account, {done.was}, is deleted.</h1>
+    <h1 class="gone" tabindex="-1" bind:this={gone}>Your account, {done.was}, is deleted.</h1>
     {#if deletedSummary(done)}<p class="small" data-testid="account-deleted-summary">{deletedSummary(done)}</p>{/if}
     <p class="small">What you wrote stays where you sent it, shown as from {DELETED_ACCOUNT}. Your GitHub account is no longer known to konnect: to come back you would be invited again, as someone new.</p>
     <a class="kb line" href="/" data-testid="account-deleted-done">Done</a>
   </Welcome>
 {:else if session.me === null}
   <Welcome testid="delete-account-signed-out">
-    <p class="small">Sign in to delete your konnect account.</p>
-    <a class="kb fill" href="/sign-in?next=%2Fdelete-account">Sign in</a>
+    {#if session.deletionUnsure}
+      <p class="small" role="alert" data-testid="delete-account-unsure">konnect didn't answer when you asked it to delete your account, and nobody is signed in here now, which is what deleting does: your account was most likely deleted. Signing in would tell: konnect no longer knows a deleted account.</p>
+      <a class="kb line" href="/sign-in?next=%2Fdelete-account">Sign in</a>
+    {:else}
+      <p class="small">Sign in to delete your konnect account.</p>
+      <a class="kb fill" href="/sign-in?next=%2Fdelete-account">Sign in</a>
+    {/if}
   </Welcome>
 {:else if session.me}
+  <div class="alone">
   <Screen back="/" title="Delete account" testid="delete-account">
     <p class="lead">This deletes your konnect account, <strong>{actor}</strong>, for good. It can't be undone.</p>
     <section class="k-section">
@@ -88,20 +101,23 @@
     <form class="confirm" onsubmit={remove}>
       <label class="type">
         <span>Type <strong>{actor}</strong> to delete your account</span>
-        <input class="k-input" bind:value={typed} aria-label="Your account's name, to delete it" data-testid="delete-account-name" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <input class="k-input" bind:value={typed} data-testid="delete-account-name" autocomplete="off" autocapitalize="off" spellcheck="false" />
       </label>
       {#if problem}<p class="k-problem" role="alert" data-testid="delete-account-problem">{problem}</p>{/if}
       <div class="actions">
         <button type="submit" class="kb small danger" disabled={!ready} data-testid="delete-account-confirm">{busy ? 'Deleting…' : 'Delete my account'}</button>
-        <button type="button" class="kb line small" onclick={() => goBack('/')}>Cancel</button>
+        <button type="button" class="kb line small" disabled={busy} onclick={() => goBack('/')}>Cancel</button>
       </div>
     </form>
   </Screen>
+  </div>
 {:else if session.error}
   <Welcome><p class="k-problem" role="alert">konnect couldn't be asked: {session.error}</p></Welcome>
 {/if}
 
 <style>
+  /* No team's shell is around this screen, so it keeps clear of the horizon and a phone's safe areas itself, as the shell does. */
+  .alone { box-sizing: border-box; height: 100%; padding-bottom: calc(var(--kj-horizon-h, 11px) + env(safe-area-inset-bottom, 0px)); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
   .lead { margin: 0; font-size: var(--fs-lg); line-height: 1.4; }
   .what { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 20px; color: var(--ink); line-height: 1.45; }
   .blocker { flex-wrap: wrap; }
@@ -114,5 +130,6 @@
   .actions { display: flex; gap: 8px; }
   .kb.danger { --kb-fill: var(--boundary); --kb-line: var(--boundary); color: var(--on-accent); }
   .kb.danger:disabled { --kb-fill: var(--surface-sunken); --kb-line: var(--line-strong); color: var(--ink-muted); opacity: 1; }
+  .gone:focus { outline: none; }
   .gone { margin: 0; font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 600; line-height: 1.3; text-wrap: balance; }
 </style>

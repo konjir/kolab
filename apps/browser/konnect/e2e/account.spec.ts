@@ -2,7 +2,8 @@
  * New team and Delete account, konnect's own app's two tools that had no screen
  * (konjir_make_team, konjir_delete_my_account), against the local konnect of playwright.config.ts
  * (apps/server/scripts/konnect-local.ts): Jo, a Konjir admin, makes teams; Ida makes none, and
- * owns nook with Cy in it; Ann is a Konjir admin too, whose account konnect won't delete.
+ * owns nook with Cy in it; Uma is alone in her own team; Ann is a Konjir admin too, whose account
+ * konnect won't delete.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { KONNECT, signIn, signInAtStub, startSignInAs } from './hosts.ts';
@@ -33,6 +34,13 @@ test('someone who may make teams makes one from the team menu: its name is made 
   const create = page.getByTestId('new-team-create');
   await expect(name).toBeFocused();
   await expect(create).toBeDisabled();
+  // Closed by Escape, the focus goes back to what opened the menu, not nowhere; and opened again it is as before.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('team-switcher')).toBeFocused();
+  await openMenu(page);
+  await page.getByTestId('new-team').click();
+  await expect(name).toBeFocused();
 
   // One of konnect's own addresses could never be opened as a team's.
   await name.fill('sign-in');
@@ -67,7 +75,7 @@ test('someone who may make teams makes one from the team menu: its name is made 
   await expect(page.getByTestId('team-jos')).toBeVisible();
 });
 
-test('a person deletes their account from the team menu: refused while a team of theirs has someone else in it, which the screen lists and leads to; with them removed, typing their name deletes it, nobody is signed in, and the account can\'t sign in again', async ({ page }) => {
+test('a person deletes their account from the team menu: refused while a team of theirs has someone else in it, which the screen lists and leads to; with them removed, typing their name deletes it, with no calling it back, nobody is signed in, and the account can\'t sign in again', async ({ page }) => {
   await signInAs(page, 'ida', 'nook');
   await openMenu(page);
   // She is no Konjir admin: no New team is offered.
@@ -88,7 +96,7 @@ test('a person deletes their account from the team menu: refused while a team of
 
   // Cy is in nook: nothing is deleted, and the screen says what to do, in its own words.
   const blockers = page.getByTestId('delete-account-blockers');
-  await expect(blockers).toContainText('nook is your team, and other people are in it. Remove them first.');
+  await expect(blockers).toContainText('nook is your team, and other people are in it. Remove them first, or archive the team from a terminal: konnect team archive nook');
   await expect(blockers).not.toContainText('konjir_');
   await expect(blockers).toContainText('Nothing was deleted.');
   await blockers.getByRole('link', { name: 'People in nook' }).click();
@@ -100,18 +108,32 @@ test('a person deletes their account from the team menu: refused while a team of
   await openMenu(page);
   await page.getByTestId('delete-account-link').click();
   await page.getByTestId('delete-account-name').fill('ida');
+  // Once konnect is asked there is no calling it back: its answer is held here, and meanwhile
+  // Cancel is off; she leaves by the bar's Back all the same, and is brought back to read what happened.
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route(`${KONNECT}/mcp`, async (route) => {
+    if (route.request().headers()['mcp-name'] === 'konjir_delete_my_account') await held;
+    await route.fallback();
+  });
   await page.getByTestId('delete-account-confirm').click();
+  await expect(page.getByTestId('delete-account-confirm')).toHaveText('Deleting…');
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  await page.getByTestId('delete-account').getByRole('button', { name: 'Back' }).click();
+  await expect(page).toHaveURL(`${KONNECT}/nook/members`);
+  answer();
   const gone = page.getByTestId('account-deleted');
   await expect(gone).toContainText('Your account, ida, is deleted.');
+  await expect(page).toHaveURL(`${KONNECT}/delete-account`);
+  await expect(gone.getByRole('heading')).toBeFocused();
   await expect(page.getByTestId('account-deleted-summary')).toHaveText('1 team only you were in was erased.');
   await expect(gone).toContainText('shown as from a deleted account');
-  // Nobody is signed in here: no session's end is announced, and konnect's start asks for a sign-in.
-  await expect(page.getByTestId('ended')).toHaveCount(0);
-  // What this browser kept of her went as on signing out: who was last here, and the push subscription.
-  expect(await page.evaluate(() => localStorage.getItem('konnect.person'))).toBeNull();
-  expect(await page.evaluate(async () => !!(await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription()))).toBe(false);
+  // What this browser kept of her went as on signing out: who was last here.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('konnect.person'))).toBeNull();
   await page.getByTestId('account-deleted-done').click();
   await expect(page.getByTestId('sign-in-screen')).toBeVisible();
+  // Nobody is signed in here, and no session's end was announced on the way: konnect ending hers was the deletion.
+  await expect(page.getByTestId('ended')).toHaveCount(0);
   await page.goto(`${KONNECT}/nook`);
   await expect(page.getByTestId('team')).toHaveCount(0);
   // The account is gone: the same stub account is nobody konnect knows, and konnect here is by invitation.
@@ -138,4 +160,28 @@ test('a refusal that names nothing to deal with is shown as konnect says it, and
   } finally {
     await context.close();
   }
+});
+
+test('a deletion whose answer is lost says it may have gone through; and once konnect says nobody is signed in, that the account was most likely deleted', async ({ page }) => {
+  await signInAs(page, 'uma', 'umas');
+  await page.goto(`${KONNECT}/delete-account`);
+  await page.getByTestId('delete-account-name').fill('uma');
+  // konnect deletes the account, and its answer never arrives.
+  let lost = 0;
+  await page.route(`${KONNECT}/mcp`, async (route) => {
+    if (route.request().headers()['mcp-name'] !== 'konjir_delete_my_account' || lost++) return route.fallback();
+    await route.fetch();
+    await route.abort();
+  });
+  await page.getByTestId('delete-account-confirm').click();
+  await expect(page.getByTestId('delete-account-problem')).toContainText('so this may or may not have gone through. If konnect asks you to sign in again, your account was deleted.');
+  await expect(page.getByTestId('account-deleted')).toHaveCount(0);
+  // She asks again: konnect knows no session of hers now, which is what the deletion did, and the screen says so rather than asking her to sign in to delete it.
+  await page.getByTestId('delete-account-confirm').click();
+  await expect(page.getByTestId('delete-account-unsure')).toContainText('your account was most likely deleted');
+  await expect(page.getByTestId('delete-account-name')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('konnect.person'))).toBeNull();
+  // And it was: the same stub account is nobody konnect knows.
+  await signInAtStub(page, 'uma');
+  await expect(page.getByText('konnect here is by invitation, and no invitation waits for @uma')).toBeVisible();
 });

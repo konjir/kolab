@@ -15,7 +15,7 @@
  * then (and offline) it is whoever was last signed in here, kept in localStorage (`konnect.person`,
  * a name, never a token). Signing out, or the server saying the session ended, deletes the person's cache.
  */
-import { signInHref, type KonnectApi, type Me } from '@konjir/konnect-client';
+import { KonnectRefused, SignedOut, signInHref, type KonnectApi, type Me } from '@konjir/konnect-client';
 import type { AccountDeleted } from '@konjir/types';
 import { konnectSession, type KonnectSession } from '@konjir/konnect-client/mcp';
 import { QUERY_CLIENT, idbPersister } from '@konjir/konnect-client/query';
@@ -53,6 +53,12 @@ class Session {
    * someone signs in, or konnect is loaded again.
    */
   deleted = $state.raw<(AccountDeleted & { was: string }) | undefined>(undefined);
+  /**
+   * Delete account's request got no answer (deleteAccount), so the account may be deleted all the
+   * same: kept here for what that screen says once konnect ends the session, which is how the
+   * person learns it was. Gone once konnect says someone is signed in, or is loaded again.
+   */
+  deletionUnsure = $state(false);
   /** The cache shown: the signed-in person's, or the last one's until konnect says who. */
   cache = $state.raw<Cache>(cacheOf(globalThis.localStorage?.getItem(LAST_PERSON) ?? null));
 
@@ -118,22 +124,32 @@ class Session {
   /**
    * Deletes the signed-in person's account, for good (konjir_delete_my_account), `named` their own
    * name as they typed it. konnect ends every session of theirs and forgets this browser's push
-   * subscription with the rest; then the browser drops its own, the cookies are cleared, and nobody
-   * is signed in here, their cache deleted, as after signing out; `deleted` says what went.
-   * Refused, nothing changes.
+   * subscription with the rest; then nobody is signed in here, their cache deleted, as after
+   * signing out, the browser drops its own subscription, and the cookies are cleared; `deleted`
+   * says what went. Refused, nothing changes. With no answer at all (the connection lost, say),
+   * nobody knows which: `deletionUnsure` says so.
    */
   async deleteAccount(named: string): Promise<AccountDeleted> {
     const s = await this.session();
     const was = this.me?.actor ?? named;
     this.#deleting = true;
     try {
-      const done = await (await s.api()).deleteMyAccount(named);
+      const done = await (await s.api()).deleteMyAccount(named).catch((e: unknown) => {
+        // A refusal is an answer: nothing was deleted, now or by an earlier try. konnect saying nobody
+        // is signed in is one too, of this try alone (it says so before doing anything), so what an
+        // earlier one left unsure stays so. Anything else is no answer.
+        if (e instanceof KonnectRefused) this.deletionUnsure = false;
+        else if (!(e instanceof SignedOut)) this.deletionUnsure = true;
+        throw e;
+      });
+      this.deletionUnsure = false;
+      // Nobody is signed in here from this moment: said at once, with what went, before the slower tidying below.
       this.deleted = { ...done, was };
+      this.ended = false;
+      await this.forget();
       await dropPush();
       // The cookies name a session that is gone: cleared all the same, so the next sign-in starts clean.
       await s.signOut().catch(() => undefined);
-      this.ended = false;
-      await this.forget();
       return done;
     } finally {
       this.#deleting = false;
@@ -143,6 +159,7 @@ class Session {
   /** Shows `person`'s cache; another person's, shown till now, is theirs no more here, and is deleted. */
   private async use(person: string) {
     this.deleted = undefined;
+    this.deletionUnsure = false;
     localStorage.setItem(LAST_PERSON, person);
     forgetActivity(person);
     if (this.cache.person === person) return;

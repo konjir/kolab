@@ -2996,9 +2996,8 @@ export class Konnect {
         return same;
       }
       if (t.dead) return undefined;
-      const open = () => tx.query<{ id: string; actor_id: string; team_id: string }>(
-        `select id, actor_id, team_id from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id]);
-      const s = (await open()).rows[0];
+      const s = (await tx.query<{ id: string; actor_id: string; team_id: string }>(
+        `select id, actor_id, team_id from session where grant_id = $1 and ended_at is null and team_of is null for update`, [t.grant_id])).rows[0];
       if (!s) return undefined;
       if (!(await accessIn(tx, s.actor_id, s.team_id)).level) {
         await tx.query(`update session set ended_at = now(), ended_by = $2 where id = $1`, [s.id, SYSTEM_ACTOR]);
@@ -4024,7 +4023,11 @@ export class Konnect {
       log.error('an account deletion failed in the database, and nothing changed', {
         event: 'delete_failed', target: 'account', sqlstate: code, ...(typeof constraint === 'string' ? { constraint } : {}),
       });
-      throw new TenancyError('your account couldn\'t be deleted: something of yours is still in use. Nothing was changed; try again, or ask a Konjir admin');
+      // A constraint (class 23) is something of theirs still referred to; anything else (a deadlock
+      // with another write, the database restarting) is the moment's, and another try is all it asks.
+      throw new TenancyError(code.startsWith('23')
+        ? 'your account couldn\'t be deleted: something of yours is still in use. Nothing was changed; try again, or ask a Konjir admin'
+        : 'your account couldn\'t be deleted just now: konnect\'s database was busy. Nothing was changed; try again');
     });
     log.info('account deleted by its person', { event: 'deleted', target: 'account', actor: gone });
     return r.out;
