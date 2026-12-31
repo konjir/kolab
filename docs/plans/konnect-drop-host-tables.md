@@ -2,7 +2,7 @@
 
 **To do.** Lee asked on 2026-12-24 for this to be a release of its own, after the one that removes `konnect host` (pull request 277), and after a database snapshot.
 
-`konnect host` and agents' questions are gone from the CLI, the server and the app, but their tables are still in the database. Nothing writes them, and nothing clears old rows out as the removed code did: a row stays until its team, person or agent goes. The privacy page says so, and promises that a later update deletes them all. This is that update.
+`konnect host` and agents' questions are gone from the CLI, the server and the app, but their tables are still in the database. Nothing writes them, and nothing clears old rows out as the removed code did: a row stays until its team, person or agent goes. The privacy page said so while there was one, and promised that a later update deletes them all. This is that update.
 
 ## What is left
 

@@ -12,6 +12,7 @@
   import { Icon, ThemeSwitch, theme } from '@konjir/browser-ui';
   import { THEME_NAMES } from '@konjir/brand';
   import type { MyTeam } from '@konjir/types';
+  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { keys } from '@konjir/konnect-client/query';
@@ -126,7 +127,7 @@
           </a>
         {/each}
         {#if mine.data?.makes_teams}
-          <button type="button" class="k-row" data-testid="new-team" onclick={() => { open = false; making = true; }}>
+          <button type="button" class="k-row" data-testid="new-team" onclick={async () => { open = false; await tick(); making = true; }}>
             <Icon name="add" /><span class="k-row-label">New team</span>
           </button>
         {/if}

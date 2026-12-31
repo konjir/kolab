@@ -18,25 +18,33 @@ export function refusalOf(e: unknown): string {
 /**
  * Why a new team wasn't made. A name that is taken is said in the screen's own words, with the
  * free name konnect suggests, if it names one, for the screen to offer; anything else is
- * konnect's own refusal (refusalOf).
+ * konnect's own refusal (refusalOf), less the advice it gives a sign-in that could choose a team.
  */
 export function teamRefusal(e: unknown): { text: string; suggest?: string } {
   const said = refusalOf(e);
   const taken = /^The team name (\S+) is taken\b/.exec(said)?.[1];
-  if (!taken) return { text: said };
+  if (!taken) return { text: said.replace(/: choose one you have\.$/, '.') };
   const suggest = /\bThe name (\S+) is free\./.exec(said)?.[1];
   // Their own team's name, as after a Create whose answer was lost: said so, since it may be the one they just made.
   const theirs = /\bby a team you are a member of\b/.test(said);
   return { text: theirs ? `${taken} is taken, by a team you are already in: no two teams here share a name.` : `${taken} is taken: no two teams here share a name.`, ...(suggest ? { suggest } : {}) };
 }
 
-/** One blocker as the screen lists it: what it is, and, where the app can deal with it, where. */
+/**
+ * One blocker as the screen lists it: what it is, and, where the app can deal with it, where. A
+ * team's people are removed on its People screen; archiving it, which unblocks too and is the only
+ * way when who else is in it came through an organization's team, is the CLI's to do, so its
+ * command is named. Whose team it is (theirs, or an organization's they alone own) is read from
+ * konnect's own sentence, which alone says.
+ */
 export interface BlockerLine { text: string; link?: { href: string; label: string } }
 
 export function blockerLine(b: AccountDeletionBlocker): BlockerLine {
   if (b.kind === 'team') {
+    const org = /^team \S+, of organization (\S+), which you alone own,/.exec(b.why)?.[1];
+    const whose = org ? `${b.name} is a team of the organization ${org}, which you alone own` : `${b.name} is your team`;
     return {
-      text: `${b.name} is your team, and other people are in it. Remove them first.`,
+      text: `${whose}, and other people are in it. Remove them first, or archive the team from a terminal: konnect team archive ${b.name}`,
       link: { href: teamHref(b.name, 'members'), label: `People in ${b.name}` },
     };
   }

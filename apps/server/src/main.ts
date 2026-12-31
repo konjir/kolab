@@ -40,7 +40,18 @@ Usage: konnect-server [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | 
   callback is <origin>/oauth/callback/github. For local development and browser tests only,
   KONJIR_STUB_IDENTITY=<login> signs anyone who opens the sign-in page in as <login>, with no GitHub and no
   check; refused with a public host or beside GitHub's settings. KONJIR_HAND_ISSUED_TOKENS=off turns
-  admin-issued session tokens off; they last KONJIR_HAND_ISSUED_TOKEN_DAYS (30 by default).`;
+  admin-issued session tokens off; they last KONJIR_HAND_ISSUED_TOKEN_DAYS (30 by default).
+  KONJIR_WEB_TOKEN_SIGN_IN=on|off says whether the sign-in page takes a pasted session token: on by default
+  only when no identity provider is set.
+  Push goes to browsers by Web Push, on unless KONJIR_WEB_PUSH=off, with a VAPID key pair the server makes and
+  keeps in its database, or the pair KONJIR_VAPID_PUBLIC_KEY and KONJIR_VAPID_PRIVATE_KEY give together.
+  KONJIR_VAPID_SUBJECT is the mailto: or https: address push services are told to reach whoever runs it at, and
+  KONJIR_PUSH_PREVIEW=off sends no words of a message in a notification, only who sent it and where.
+  Artifacts and files sent with messages are kept in the S3 bucket KONJIR_ARTIFACT_BUCKET names. Without one,
+  a server with no public host keeps them in a folder (KONJIR_ARTIFACT_DIR, or beside --data), and one with a
+  public host has them off.
+  For browser tests only, KONJIR_WEB_PUSH_LOCAL_ENDPOINTS=on takes a push service on this machine, and
+  KONJIR_STUB_TOKEN_TTL_S=<access seconds>:<grant seconds> shortens the stub's tokens.`;
 
 // A bundle may define this as the server's version; otherwise it is apps/server/package.json's (one level up
 // from src/ and dist/ alike), which the image carries and a release bumps.

@@ -26,14 +26,23 @@ describe('a refusal, for a person to read', () => {
       .toStrictEqual({ text: 'hub is taken: no two teams here share a name.' });
     expect(teamRefusal(new Error('TenancyError: the team name konjir-x is reserved for Konjir\'s own teams: choose another. Read the message and adjust the request.')))
       .toStrictEqual({ text: 'The team name konjir-x is reserved for Konjir\'s own teams: choose another.' });
+    // At the most teams a person may own, konnect advises a sign-in, which could choose one of them: not this screen.
+    expect(teamRefusal(new Error('TenancyError: you own 20 teams, the most a person may own here (20), so a new team design can\'t be made: choose one you have. Read the message and adjust the request.')))
+      .toStrictEqual({ text: 'You own 20 teams, the most a person may own here (20), so a new team design can\'t be made.' });
   });
 });
 
 describe('Delete account\'s words', () => {
-  test('a team with other people in it leads to its people; an organization is a Konjir admin\'s to change', () => {
-    expect(blockerLine({ name: 'nook', kind: 'team', reason: 'members', why: 'team nook is yours and has 1 other member: archive it (konjir_archive_team)' })).toStrictEqual({
-      text: 'nook is your team, and other people are in it. Remove them first.',
+  test('a team with other people in it leads to its people, and names the command that archives it; an organization is a Konjir admin\'s to change', () => {
+    // Each `why` as the engine's blockerWhy words it.
+    expect(blockerLine({ name: 'nook', kind: 'team', reason: 'members', why: 'team nook is yours and has 1 other member: archive it (konjir_archive_team), which you can do with them in it, or remove them (konjir_remove_member)' })).toStrictEqual({
+      text: 'nook is your team, and other people are in it. Remove them first, or archive the team from a terminal: konnect team archive nook',
       link: { href: '/nook/members', label: 'People in nook' },
+    });
+    // A team of an organization they alone own says whose it is: who else is in it may be there through the organization, whom People can't remove.
+    expect(blockerLine({ name: 'lab', kind: 'team', reason: 'members', why: 'team lab, of organization acme, which you alone own, has 2 other members: archive it (konjir_archive_team), which you can do with them in it, or remove them (konjir_remove_member)' })).toStrictEqual({
+      text: 'lab is a team of the organization acme, which you alone own, and other people are in it. Remove them first, or archive the team from a terminal: konnect team archive lab',
+      link: { href: '/lab/members', label: 'People in lab' },
     });
     expect(blockerLine({ name: 'acme', kind: 'organization', reason: 'organization', why: '' })).toStrictEqual({
       text: 'You are the only owner of the organization acme, which has other members. Ask a Konjir admin to make one of them an owner, or to remove them.',
@@ -41,8 +50,6 @@ describe('Delete account\'s words', () => {
     expect(blockerLine({ name: 'acme', kind: 'organization', reason: 'agents', why: '' })).toStrictEqual({
       text: 'The organization acme, which you alone own, still owns agents. Ask a Konjir admin to archive them.',
     });
-    // No tool's name reaches the screen, whatever konnect's own sentence says.
-    expect(blockerLine({ name: 'nook', kind: 'team', reason: 'members', why: 'konjir_remove_member' }).text).not.toContain('konjir_');
   });
 
   test('what a deletion did is said in whole sentences, each only when there was some', () => {

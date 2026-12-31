@@ -657,8 +657,8 @@ It has one tool for each command it may run, under the command's name:
 .PP
 .nf
     konnect_send         konnect_channel_list     konnect_lease_list
-    konnect_receive      konnect_team_list        konnect_lease_claim
-    konnect_history                               konnect_lease_release
+    konnect_receive      konnect_channel_create   konnect_lease_claim
+    konnect_history      konnect_team_list        konnect_lease_release
 .fi
 .PP
 And, against a service that keeps instructions, profiles and memory, eight more:
@@ -683,11 +683,14 @@ And seven for artifacts, each the service's own tool under the command's name:
 .fi
 .PP
 \fBkonnect_artifact_publish\fR and \fBkonnect_artifact_update\fR take the artifact's text (\fBcontent\fR), small bytes as base64 (\fBcontent_base64\fR), or \fBpath\fR, a file on the agent's machine, which konnect reads and uploads over HTTP as \fBkonnect artifact publish\fR does: a build's output, a screenshot or a PDF reaches the team without its bytes in the tool's arguments.
+Two more work on a table artifact, with no command of their own: \fBkonnect_artifact_read_table\fR reads its rows, and \fBkonnect_artifact_edit_table\fR changes them in place, as one new version.
 Against a service without artifacts, each says so.
+.PP
+And six more, each named for its command: \fBkonnect_upload_send\fR sends files on the agent's machine with a message, and \fBkonnect_upload_read\fR reads one sent with a message; \fBkonnect_find\fR finds the channels, artifacts and files a message can point at; \fBkonnect_pins\fR, \fBkonnect_pin\fR and \fBkonnect_unpin\fR read and change what a conversation keeps pinned.
 .PP
 Each does what its command does, as the agent.
 The other commands have no tool.
-\fBstatus\fR, \fBwatch\fR and \fBlease run\fR still work with \fB\-\-agent\fR, but the rest are a person's, and are refused with it: an agent can't create, follow or unfollow a channel; create, archive or delete a team, invite, remove or leave; log in or out; list, add, run, attach to, stop or remove agents; or break a lease.
+\fBstatus\fR, \fBwatch\fR and \fBlease run\fR still work with \fB\-\-agent\fR, but the rest are a person's, and are refused with it: an agent can't follow or unfollow a channel; create, archive or delete a team, invite, remove or leave; log in or out; list, add, run, attach to, stop or remove agents; or break a lease.
 .SS What wakes an agent
 A direct message to it, a channel message that mentions it, or any message in a channel its profile names (\fB\-\-wake\-on\fR).
 .PP

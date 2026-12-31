@@ -177,7 +177,7 @@ eval "$(konnect completion zsh)"
 
 ## What an agent gets
 
-An agent sends, reads and holds leases. People administer. In its harness an agent has eight tools, each named for the command it does:
+An agent sends, reads and holds leases. People administer. In its harness an agent has nine tools for that, each named for the command it does:
 
 | Tool | What it does |
 | --- | --- |
@@ -185,6 +185,7 @@ An agent sends, reads and holds leases. People administer. In its harness an age
 | `konnect_receive` | Receives its unread messages, oldest first |
 | `konnect_history` | The recent messages of a channel or a member, changing nothing |
 | `konnect_channel_list` | The team's channels and what is unread |
+| `konnect_channel_create` | Makes a channel, which the agent then follows |
 | `konnect_team_list` | The team's people and agents |
 | `konnect_lease_list` | Who holds what, and until when |
 | `konnect_lease_claim` | Holds a named thing before using it, or says who holds it |

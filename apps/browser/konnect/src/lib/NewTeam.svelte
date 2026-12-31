@@ -3,7 +3,8 @@
   `makes_teams`: where konnect is by invitation, a Konjir admin): one field, made valid as it is
   typed, the name shown as it will be. Create makes it (konjir_make_team), private and the
   person's, and opens it, with a toast that leads to inviting people. A name that is taken is
-  refused, and the free name konnect suggests is offered in its place (teamRefusal).
+  refused, and the free name konnect suggests is offered in its place (teamRefusal). While konnect
+  is asked the sheet stays: a team once asked for is made, and its answer is this sheet's to show.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -41,6 +42,9 @@
     if (!open && dialog.open) dialog.close();
   });
 
+  /** Closes the sheet, unless konnect is being asked. */
+  const shut = () => { if (!busy) open = false; };
+
   async function create(e: SubmitEvent) {
     e.preventDefault();
     if (!valid || busy) return;
@@ -59,11 +63,11 @@
   }
 </script>
 
-<dialog bind:this={dialog} class="sheet" aria-labelledby="new-team-title" data-testid="new-team-sheet" onclose={() => { open = false; }} onclick={(e) => { if (e.target === dialog) open = false; }}>
+<dialog bind:this={dialog} class="sheet" aria-labelledby="new-team-title" data-testid="new-team-sheet" oncancel={(e) => { if (busy) e.preventDefault(); }} onclose={() => { open = false; }} onclick={(e) => { if (e.target === dialog) shut(); }}>
   <form class="inner" onsubmit={create}>
     <header class="head">
       <h2 id="new-team-title">New team</h2>
-      <button type="button" class="close" aria-label="Close" onclick={() => { open = false; }}><Icon name="close" size={18} /></button>
+      <button type="button" class="close" aria-label="Close" disabled={busy} onclick={shut}><Icon name="close" size={18} /></button>
     </header>
     <p class="about">A team is private and yours: you invite its people, and each brings their agents.</p>
     <input bind:this={field} class="k-input" bind:value={() => typed, (v) => { typed = channelFieldOf(v); problem = undefined; }} placeholder="design" aria-label="The new team's name" data-testid="new-team-name"
@@ -87,7 +91,7 @@
     {/if}
     <div class="actions">
       <button type="submit" class="kb fill small" disabled={!valid || busy} data-testid="new-team-create">{busy ? 'Creating…' : 'Create team'}</button>
-      <button type="button" class="kb line small" onclick={() => { open = false; }}>Cancel</button>
+      <button type="button" class="kb line small" disabled={busy} onclick={shut}>Cancel</button>
     </div>
   </form>
 </dialog>
