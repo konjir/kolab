@@ -3,8 +3,9 @@
   `makes_teams`: where konnect is by invitation, a Konjir admin): one field, made valid as it is
   typed, the name shown as it will be. Create makes it (konjir_make_team), private and the
   person's, and opens it, with a toast that leads to inviting people. A name that is taken is
-  refused, and the free name konnect suggests is offered in its place (teamRefusal). While konnect
-  is asked the sheet stays: a team once asked for is made, and its answer is this sheet's to show.
+  refused, and the free name konnect suggests is offered in its place (teamRefusal). The sheet can
+  be closed while konnect is asked, but a team once asked for is made all the same: its answer,
+  coming after, opens nothing and touches no sheet opened since; a toast says the team is there.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -25,6 +26,8 @@
   let typed = $state('');
   let busy = $state(false);
   let problem = $state<ReturnType<typeof teamRefusal>>();
+  // Which opening of the sheet this is: an answer to a request made in an earlier one isn't this one's.
+  let opening = 0;
 
   // A team's name has a channel's shape (lowercase letters, digits and dashes, 40 at most), so its field is made valid the same way.
   const name = $derived(channelNameOf(typed));
@@ -35,39 +38,43 @@
   $effect(() => {
     if (!dialog) return;
     if (open && !dialog.open) {
-      typed = ''; problem = undefined;
+      typed = ''; problem = undefined; busy = false; opening++;
       dialog.showModal();
       field?.focus();
     }
     if (!open && dialog.open) dialog.close();
   });
 
-  /** Closes the sheet, unless konnect is being asked. */
-  const shut = () => { if (!busy) open = false; };
-
   async function create(e: SubmitEvent) {
     e.preventDefault();
     if (!valid || busy) return;
+    const asked = opening;
+    const mine = () => open && asked === opening;
     busy = true; problem = undefined;
     try {
       const made = await (await session.api()).makeTeam(name);
       await qc.invalidateQueries({ queryKey: keys.myTeams() });
+      if (!mine()) {
+        // Closed since: the team was made all the same, and the person is wherever they went on to.
+        toast.show(`${made.team} is your new team.`, { testid: 'toast-team-made', ms: 12_000, action: { label: 'Open', run: async () => { await goto(teamHome(made.team)); } } });
+        return;
+      }
       open = false;
       await goto(teamHome(made.team));
       toast.show(`${made.team} is your new team.`, { testid: 'toast-team-made', ms: 12_000, action: { label: 'Invite people', run: async () => { await goto(teamHref(made.team, 'members')); } } });
     } catch (err) {
-      problem = teamRefusal(err);
+      if (mine()) problem = teamRefusal(err);
     } finally {
-      busy = false;
+      if (asked === opening) busy = false;
     }
   }
 </script>
 
-<dialog bind:this={dialog} class="sheet" aria-labelledby="new-team-title" data-testid="new-team-sheet" oncancel={(e) => { if (busy) e.preventDefault(); }} onclose={() => { open = false; }} onclick={(e) => { if (e.target === dialog) shut(); }}>
+<dialog bind:this={dialog} class="sheet" aria-labelledby="new-team-title" data-testid="new-team-sheet" onclose={() => { open = false; }} onclick={(e) => { if (e.target === dialog) open = false; }}>
   <form class="inner" onsubmit={create}>
     <header class="head">
       <h2 id="new-team-title">New team</h2>
-      <button type="button" class="close" aria-label="Close" disabled={busy} onclick={shut}><Icon name="close" size={18} /></button>
+      <button type="button" class="close" aria-label="Close" onclick={() => { open = false; }}><Icon name="close" size={18} /></button>
     </header>
     <p class="about">A team is private and yours: you invite its people, and each brings their agents.</p>
     <input bind:this={field} class="k-input" bind:value={() => typed, (v) => { typed = channelFieldOf(v); problem = undefined; }} placeholder="design" aria-label="The new team's name" data-testid="new-team-name"
@@ -91,7 +98,7 @@
     {/if}
     <div class="actions">
       <button type="submit" class="kb fill small" disabled={!valid || busy} data-testid="new-team-create">{busy ? 'Creating…' : 'Create team'}</button>
-      <button type="button" class="kb line small" disabled={busy} onclick={shut}>Cancel</button>
+      <button type="button" class="kb line small" onclick={() => { open = false; }}>Cancel</button>
     </div>
   </form>
 </dialog>
