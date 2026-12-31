@@ -3,7 +3,7 @@
   import '@konjir/browser-ui/base.css';
   import '@konjir/browser-artifacts/artifacts.css';
   import '../app.css';
-  import { onMount, untrack } from 'svelte';
+  import { onMount } from 'svelte';
   import { afterNavigate, goto } from '$app/navigation';
   import { page, updated } from '$app/state';
   import { Horizon, theme } from '@konjir/browser-ui';
@@ -36,10 +36,11 @@
   });
   afterNavigate(({ from }) => navigated(from?.url));
   // An account deleted while its person had gone on to another screen (the request can't be called
-  // back): they are brought to Delete account's last screen, the only one that says so. Once, as it
-  // happens: where they go from there is theirs.
+  // back): they are brought to Delete account's last screen, the only one that says so, from
+  // wherever a navigation under way then lands them. Until it has been shown (session.deletedSeen):
+  // where they go from there is theirs.
   $effect(() => {
-    if (session.deleted && untrack(() => page.url.pathname) !== '/delete-account') void goto('/delete-account', { replace: true });
+    if (session.deleted && page.url.pathname !== '/delete-account' && !session.deletedSeen) void goto('/delete-account', { replace: true });
   });
   onMount(() => {
     void session.check();

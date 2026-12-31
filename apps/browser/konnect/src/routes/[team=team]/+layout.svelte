@@ -74,11 +74,13 @@
   });
   // Nobody signed in (none ever, or the session gone, say after the server forgot it): a team's
   // queries never run, so its screens would say "Reading…" for good. To sign in, then back here.
-  // A session that ended while in use says so instead (the root layout's notice), and an account
-  // deleted from here has Delete account's last screen to read.
+  // An account deleted from here, or one whose deletion got no answer before konnect said nobody is
+  // signed in, has Delete account's screen to read; and a session that ended while in use says so
+  // instead (the root layout's notice).
   $effect(() => {
-    if (session.me !== null || session.ended) return;
-    if (session.deleted) return void goto('/delete-account', { replace: true });
+    if (session.me !== null) return;
+    if (session.deleted || session.deletionUnsure) return void goto('/delete-account', { replace: true });
+    if (session.ended) return;
     void goto(`/sign-in?next=${encodeURIComponent(page.url.pathname + page.url.search)}`, { replace: true });
   });
   // Artifacts: what the module needs of the app, and the desk's panel.

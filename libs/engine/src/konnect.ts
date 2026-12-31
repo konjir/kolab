@@ -4023,11 +4023,12 @@ export class Konnect {
       log.error('an account deletion failed in the database, and nothing changed', {
         event: 'delete_failed', target: 'account', sqlstate: code, ...(typeof constraint === 'string' ? { constraint } : {}),
       });
-      // A constraint (class 23) is something of theirs still referred to; anything else (a deadlock
-      // with another write, the database restarting) is the moment's, and another try is all it asks.
-      throw new TenancyError(code.startsWith('23')
-        ? 'your account couldn\'t be deleted: something of yours is still in use. Nothing was changed; try again, or ask a Konjir admin'
-        : 'your account couldn\'t be deleted just now: konnect\'s database was busy. Nothing was changed; try again');
+      // The moment's failures (a connection lost, class 08; a deadlock or a serialization failure,
+      // 40; resources, 53; a lock not had, 55; the database stopping or a statement cancelled, 57)
+      // ask only for another try. Anything else would fail the same way again, so an admin is named.
+      throw new TenancyError(/^(08|40|53|55|57)/.test(code)
+        ? 'your account couldn\'t be deleted just now: konnect\'s database was busy. Nothing was changed; try again'
+        : 'your account couldn\'t be deleted: something of yours is still in use. Nothing was changed; try again, or ask a Konjir admin');
     });
     log.info('account deleted by its person', { event: 'deleted', target: 'account', actor: gone });
     return r.out;

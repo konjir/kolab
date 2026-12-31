@@ -53,10 +53,13 @@ class Session {
    * someone signs in, or konnect is loaded again.
    */
   deleted = $state.raw<(AccountDeleted & { was: string }) | undefined>(undefined);
+  /** Delete account's last screen has been shown for `deleted`: nobody need be brought to it again (the root layout). */
+  deletedSeen = false;
   /**
    * Delete account's request got no answer (deleteAccount), so the account may be deleted all the
-   * same: kept here for what that screen says once konnect ends the session, which is how the
-   * person learns it was. Gone once konnect says someone is signed in, or is loaded again.
+   * same: kept here for what that screen says once konnect says nobody is signed in, which is how
+   * the person learns it was. konnect is asked who is signed in at once, so it is gone again as
+   * soon as konnect says they still are; and when konnect is loaded again.
    */
   deletionUnsure = $state(false);
   /** The cache shown: the signed-in person's, or the last one's until konnect says who. */
@@ -66,14 +69,14 @@ class Session {
   /** When konnect couldn't be asked: the next check, and how long after the one before. */
   #again: ReturnType<typeof setTimeout> | undefined;
   #delay = 2_000;
-  /** The person's account is being deleted: konnect ending the session is the deletion, not news to tell them. */
+  /** The person's account is being deleted, or may have been (deletionUnsure): konnect ending the session is the deletion, which Delete account's screen says, not news to tell them. */
   #deleting = false;
   /** The session's client, made on first use. */
   private async session(): Promise<KonnectSession> {
     if (!server) throw new Error('konnect doesn\'t know where its server is');
     return (this.#session ??= konnectSession(server, {
       name: 'konnect-pwa',
-      onSignedOut: () => { if (this.me && !this.#deleting) this.ended = true; void this.forget(); },
+      onSignedOut: () => { if (this.me && !this.#deleting && !this.deletionUnsure) this.ended = true; void this.forget(); },
     }));
   }
 
@@ -135,21 +138,24 @@ class Session {
     this.#deleting = true;
     try {
       const done = await (await s.api()).deleteMyAccount(named).catch((e: unknown) => {
-        // A refusal is an answer: nothing was deleted, now or by an earlier try. konnect saying nobody
-        // is signed in is one too, of this try alone (it says so before doing anything), so what an
-        // earlier one left unsure stays so. Anything else is no answer.
-        if (e instanceof KonnectRefused) this.deletionUnsure = false;
-        else if (!(e instanceof SignedOut)) this.deletionUnsure = true;
+        // A refusal is an answer, and so is konnect saying nobody is signed in. Anything else is none:
+        // the account may be deleted, so konnect is asked at once who is signed in (check), which
+        // settles it: still them, and the doubt goes (use); nobody, and the screen says what that means.
+        if (!(e instanceof KonnectRefused) && !(e instanceof SignedOut)) { this.deletionUnsure = true; void this.check(); }
         throw e;
       });
       this.deletionUnsure = false;
       // Nobody is signed in here from this moment: said at once, with what went, before the slower tidying below.
+      this.deletedSeen = false;
       this.deleted = { ...done, was };
       this.ended = false;
-      await this.forget();
-      await dropPush();
-      // The cookies name a session that is gone: cleared all the same, so the next sign-in starts clean.
-      await s.signOut().catch(() => undefined);
+      try {
+        await this.forget();
+      } finally {
+        await dropPush();
+        // The cookies name a session that is gone: cleared all the same, so the next sign-in starts clean.
+        await s.signOut().catch(() => undefined);
+      }
       return done;
     } finally {
       this.#deleting = false;

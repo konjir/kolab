@@ -33,7 +33,7 @@
   const ready = $derived(!!actor && typed.trim().replace(/^@/, '') === actor && !busy);
   // The deleted screen replaces the button that held the focus: its heading takes it, so it is read out.
   let gone = $state<HTMLHeadingElement>();
-  $effect(() => { gone?.focus(); });
+  $effect(() => { if (gone) { gone.focus(); session.deletedSeen = true; } });
 
   async function remove(e: SubmitEvent) {
     e.preventDefault();

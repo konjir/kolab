@@ -42,7 +42,7 @@ Usage: konnect-server [--port 7420] [--listen-host 127.0.0.1] [--data .konjir | 
   check; refused with a public host or beside GitHub's settings. KONJIR_HAND_ISSUED_TOKENS=off turns
   admin-issued session tokens off; they last KONJIR_HAND_ISSUED_TOKEN_DAYS (30 by default).
   KONJIR_WEB_TOKEN_SIGN_IN=on|off says whether the sign-in page takes a pasted session token: on by default
-  only when no identity provider is set.
+  only when GitHub's sign-in isn't set.
   Push goes to browsers by Web Push, on unless KONJIR_WEB_PUSH=off, with a VAPID key pair the server makes and
   keeps in its database, or the pair KONJIR_VAPID_PUBLIC_KEY and KONJIR_VAPID_PRIVATE_KEY give together.
   KONJIR_VAPID_SUBJECT is the mailto: or https: address push services are told to reach whoever runs it at, and
