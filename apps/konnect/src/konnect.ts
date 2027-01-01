@@ -135,6 +135,7 @@ function checkOptions(a: Args, words: string[]) {
   only(a.profile !== undefined, '--profile', starts || cmd === 'memory', 'konnect agent add, konnect agent run and konnect memory do');
   only(!!a.here, '--here', ['instructions', 'profile', 'memory'].includes(cmd), 'konnect instructions, konnect profile and konnect memory do');
   only(a.purpose !== undefined, '--purpose', sets, 'only konnect profile set does');
+  only(a.reminder !== undefined, '--reminder', sets, 'only konnect profile set does');
   only(a.instructions !== undefined, '--instructions', sets, 'only konnect profile set does');
   only(a.instructionsFile !== undefined, '--instructions-file', sets, 'only konnect profile set does');
   only(a.clear !== undefined, '--clear', sets, 'only konnect profile set does');
@@ -145,6 +146,7 @@ function checkOptions(a: Args, words: string[]) {
   const schedules = cmd === 'profile' && verb === 'schedule';
   for (const [given, option] of [[a.cron, '--cron'], [a.tz, '--tz'], [a.every, '--every'], [a.whileIdle, '--while-idle'], [a.scheduleWords, '--words']] as const) only(given !== undefined && given !== false, option, schedules, 'only konnect profile schedule set does');
   only(a.background, '--background', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
+  only(!!a.trustFolder, '--trust-folder', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.yes, '--yes', (cmd === 'team' || cmd === 'channel') && verb === 'delete', 'only konnect team delete and konnect channel delete do');
   only(a.count !== undefined, '--count', cmd === 'agent' && verb === 'run', 'only konnect agent run does');
   only(a.forget, '--forget', cmd === 'logout', 'only konnect logout does');

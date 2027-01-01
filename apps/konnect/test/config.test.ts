@@ -85,7 +85,7 @@ test('the command line reads the new options, and each belongs to its command; a
   expect(await fails(m.run(['profile', 'set', 'researcher']))).toMatch(/^konnect profile set researcher: say what to set/);
   expect(await fails(m.run(['profile', 'set', 'researcher', '--permissions', 'tools']))).toBe('--permissions tools is gone: the levels are ask, edits and all');
   expect(await fails(m.run(['profile', 'set', 'researcher', '--permissions', 'edits', '--allow', 'Read']))).toMatch(/^--allow is gone: /);
-  expect(await fails(m.run(['profile', 'set', 'researcher', '--clear', 'everything']))).toBe('--clear is one of purpose, instructions, act-for, directed-by, wake-on, permissions (everything isn\'t one)');
+  expect(await fails(m.run(['profile', 'set', 'researcher', '--clear', 'everything']))).toBe('--clear is one of purpose, instructions, reminder, act-for, directed-by, wake-on, permissions (everything isn\'t one)');
   expect(await fails(m.run(['profile', 'set', 'researcher', '--clear', 'purpose', '--purpose', 'x']))).toBe('--clear purpose and --purpose can\'t both be given');
   expect(await fails(m.run(['profile', 'revert', 'researcher', 'two']))).toMatch(/^konnect profile revert researcher <version>: say which version to put back/);
   expect(await fails(m.run(['memory', 'show', 'Not A Note']))).toMatch(/isn't a note's name/);
@@ -371,7 +371,7 @@ test('konnect mcp: the agent reads and writes its instructions, profiles and mem
     expect(now.text).toBe(`${instructions}\n\n(Versions, for a write: your owner's instructions 1; profile researcher 1.)`);
     expect(now.data).toMatchObject({ owner: 'ann', instructions: { text: 'Be brief.', version: 1 }, profile: { name: 'researcher', instructions: 'Cite sources.', version: 1 }, notes: [{ name: 'deploys', summary: 'How we deploy' }] });
     // What an agent is shown of a profile never holds whom it obeys or what it does unasked.
-    expect(Object.keys(now.data.profile).sort()).toStrictEqual(['instructions', 'name', 'purpose', 'version', 'wake_on']);
+    expect(Object.keys(now.data.profile).sort()).toStrictEqual(['instructions', 'name', 'purpose', 'reminder', 'version', 'wake_on']);
 
     // Memory: write, read, write over the version read; a stale write is refused, in the agent's own tools' names. What it learns is kept in its team.
     expect((await call(c, 'konnect_memory_write', { name: 'sources', profile: 'researcher', summary: 'Where to look', text: 'arXiv first.' })).text).toBe('The note sources is written in profile researcher\'s memory (version 1).');
@@ -394,7 +394,7 @@ test('konnect mcp: the agent reads and writes its instructions, profiles and mem
     // Profiles: it lists them, and writes words and what wakes; act_for, directed_by and permissions are never offered, and never sent.
     expect((await call(c, 'konnect_profile_list')).text).toBe('researcher (version 1): Reads papers');
     const set = (await c.listTools()).tools.find((t) => t.name === 'konnect_profile_set')!;
-    expect(Object.keys((set.inputSchema as { properties: Record<string, unknown> }).properties).sort()).toStrictEqual(['instructions', 'name', 'purpose', 'version', 'wake_on']);
+    expect(Object.keys((set.inputSchema as { properties: Record<string, unknown> }).properties).sort()).toStrictEqual(['instructions', 'name', 'purpose', 'reminder', 'version', 'wake_on']);
     const wrote = await call(c, 'konnect_profile_set', { name: 'researcher', version: 1, instructions: 'Cite every source.', wake_on: ['#general'], act_for: 'team', permissions: { level: 'all' } });
     expect(wrote.text).toBe('Profile researcher is written (version 2).');
     expect(JSON.parse(await ann.run(['profile', 'show', 'researcher', '--json'])).profile).toMatchObject({ instructions: 'Cite every source.', wake_on: ['general'], act_for: 'me', permissions: null, updated_by: 'ann-researcher' });

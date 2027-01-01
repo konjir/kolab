@@ -73,6 +73,7 @@
     {:else if c}
       {#if x.profile !== ''}<section class="k-section"><h2 class="k-section-title">{SETTINGS.purpose.name}</h2><div class="k-card"><p class="k-hint held">{c.purpose || 'Nothing.'}</p></div></section>{/if}
       <section class="k-section"><h2 class="k-section-title">Instructions</h2><div class="k-card"><p class="k-hint held" data-testid="held-text">{c.instructions || 'Nothing.'}</p></div></section>
+      {#if x.profile !== '' && c.reminder}<section class="k-section"><h2 class="k-section-title">{SETTINGS.reminder.name}</h2><div class="k-card"><p class="k-hint held">{c.reminder}</p></div></section>{/if}
       {#if x.profile !== ''}
         <section class="k-section">
           <h2 class="k-section-title">How its agent behaves</h2>

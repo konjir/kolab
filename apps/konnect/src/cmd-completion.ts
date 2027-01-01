@@ -32,7 +32,7 @@ const VERBS: Record<string, string[]> = {
 };
 const GLOBAL = ['--team', '--agent', '--json', '--help'];
 /** Options that take a value, so the word after one isn't a command or a name. */
-const VALUED = new Set(['--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--profile', '--purpose', '--instructions', '--instructions-file', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply', '--label']);
+const VALUED = new Set(['--reminder', '--team', '--agent', '--limit', '-n', '--in', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--system-prompt', '--count', '--profile', '--purpose', '--instructions', '--instructions-file', '--cron', '--tz', '--every', '--words', '--clear', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--reply', '--label']);
 /** How long the team's channels and members are kept, and how long a Tab waits to ask for them again. */
 const KEPT_MS = 10 * 60_000, ASK_MS = 1_500;
 
@@ -129,7 +129,7 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
   if (prev === '--act-for') return [...ACT_FOR];
   if (prev === '--permissions') return [...LEVELS];
   if (prev === '--profile') return profilesOf(await names(ctx, team));
-  if (prev === '--clear') return ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'];
+  if (prev === '--clear') return ['purpose', 'instructions', 'reminder', 'act-for', 'directed-by', 'wake-on', 'permissions'];
   if (prev === '--wake-on') return (await names(ctx, team)).channels;
   if (prev === '--kind') return [...ARTIFACT_KINDS];
   if (prev === '--edit') return ['maker', 'members'];
@@ -145,12 +145,12 @@ export async function candidates(ctx: Ctx, words: string[]): Promise<string[]> {
 
   if (cur.startsWith('-')) {
     const own = cmd === 'receive' ? ['-n', '--wait'] : cmd === 'history' ? ['-n'] : cmd === 'search' ? ['-n', '--in'] : cmd === 'find' ? ['-n', '--in', '--kinds']
-      : cmd === 'agent' && verb === 'run' ? ['--profile', '--background', '--count']
+      : cmd === 'agent' && verb === 'run' ? ['--profile', '--background', '--count', '--trust-folder']
       : (cmd === 'team' || cmd === 'channel') && verb === 'delete' ? ['--yes']
       : cmd === 'agent' && verb === 'add' ? ['--profile']
       : cmd === 'profile' && verb === 'schedule' ? ['--cron', '--tz', '--every', '--while-idle', '--words']
       : cmd === 'profile' && verb === 'mcp' ? ['--url', '--header', '--command', '--arg', '--env', '--unasked']
-      : cmd === 'profile' && verb === 'set' ? ['--purpose', '--instructions', '--instructions-file', '--act-for', '--directed-by', '--wake-on', '--permissions', '--model', '--clear']
+      : cmd === 'profile' && verb === 'set' ? ['--purpose', '--instructions', '--instructions-file', '--reminder', '--act-for', '--directed-by', '--wake-on', '--permissions', '--model', '--clear']
       : cmd === 'memory' ? ['--profile']
       : cmd === 'artifact' && verb === 'publish' ? ['--to', '--title', '--kind', '--language', '-m', '--reply', '--edit']
       : cmd === 'artifact' && verb === 'update' ? ['-m']

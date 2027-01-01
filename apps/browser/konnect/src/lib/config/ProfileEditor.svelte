@@ -105,7 +105,7 @@
   /** Room for the rail: the sidebar, the settings and it, side by side. */
   const rail = new MediaQuery('min-width: 1320px', false);
   const OUTLINE = [
-    ['purpose', 'purpose'], ['instructions', 'instructions'], ['schedules', 'schedules'], ['act-for', 'act_for'], ['level', 'permissions'], ['wake-on', 'wake_on'], ['models', 'models'], ['mcp', 'mcp'],
+    ['purpose', 'purpose'], ['instructions', 'instructions'], ['reminder', 'reminder'], ['schedules', 'schedules'], ['act-for', 'act_for'], ['level', 'permissions'], ['wake-on', 'wake_on'], ['models', 'models'], ['mcp', 'mcp'],
   ] as const;
   /** Whether a setting is changed and not saved: whom it takes work from is kept in two fields. */
   const isEdited = (key: (typeof OUTLINE)[number][1]) => edited.has(key) || (key === 'act_for' && edited.has('directed_by'));
@@ -193,7 +193,14 @@
         <div class="k-card"><Field testid="profile-instructions" label="Instructions" bind:value={draft.instructions} oninput={touched} placeholder="Read the whole diff before commenting. Say what you checked." max={LIMITS.instructions} lines={8} /></div>
         {#snippet more()}
           <p>The agent reads konnect's own words first, then the team's guidance, your instructions, and these.</p>
-          <p>Your agents can change the purpose, instructions, schedules and the channels that wake them when you ask, unless they take work from anyone in the team. Only you can change the other settings. Earlier versions are in History.</p>
+          <p>Your agents can change the purpose, instructions, reminder, schedules and the channels that wake them when you ask, unless they take work from anyone in the team. Only you can change the other settings. Earlier versions are in History.</p>
+        {/snippet}
+      </Setting>
+      <Setting testid="reminder" name={SETTINGS.reminder.name} says="The few rules that matter most. konnect repeats them to the agent whenever it wakes it, so a long session doesn't drown them." edited={edited.has('reminder')}>
+        <div class="k-card"><Field testid="profile-reminder" label="Reminder" bind:value={draft.reminder} oninput={touched} placeholder="Never push to main. Run the tests before you say it is done." max={LIMITS.reminder} lines={3} /></div>
+        {#snippet more()}
+          <p>An agent is told its instructions once, as it starts. Keep this to three to five short rules from them: it is read at every wake.</p>
+          <p>It goes with the turns konnect starts: a message, a schedule, a change to its instructions. A turn you start by typing in the harness doesn't carry it.</p>
         {/snippet}
       </Setting>
       {#if config.data}<PromptPreview {team} agent={agentForProfile(agents.data?.agents, name, me.data?.actor)} config={config.data} {draft} channels={channelNames} />{/if}

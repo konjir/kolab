@@ -22,7 +22,8 @@ import { KonnectBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
 import { CLIENT_NAME, TeamClient } from './client.js';
 import { unannounced } from './cmd-wake.js';
-import { configFile, lookNow, saidChange, sameBody } from './config.js';
+import { configFile, lookNow, readKept, saidChange, sameBody } from './config.js';
+import { withReminder } from './reminder.js';
 import { ScheduleTimer, schedFile } from './schedule.js';
 import { wakeDescriber, type Waking } from './wake.js';
 
@@ -91,6 +92,9 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
   let lastGiven = clock();
   const first = await lookNow(client, o.label, o.profile, configFile(o.file)).catch(() => undefined);
   timer.set(first?.now.profile, first?.now.owner);
+  // The profile whose reminder goes with every notice: as the service holds it at the last look, or as it was kept.
+  const held = readKept(configFile(o.file));
+  let runsWith = first ? first.now.profile : (held?.latest ?? held?.config)?.profile;
   await client.close();
 
   const announced = new Set<string>();
@@ -107,7 +111,8 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
     }
     return false;
   };
-  const give = (text: string, ids: string[], given: () => void = () => undefined) => {
+  const give = (notice: string, ids: string[], given: () => void = () => undefined) => {
+    const text = withReminder(notice, runsWith, owner);
     queue = queue.then(async () => {
       if (o.give ? await until(() => o.give!(text)) : await until(() => append(text)) && await until(submit)) { for (const id of ids) announced.add(id); lastGiven = clock(); given(); }
     });
@@ -124,7 +129,7 @@ export async function wakeOpenCode(o: OpenCodeWake): Promise<() => Promise<void>
         const c = await TeamClient.open(o.team, o.url, o.file, { kind: 'agent', label: o.label, owner: o.owner });
         try {
           const looked = await lookNow(c, o.label, o.profile, configFile(o.file));
-          if (looked) timer.set(looked.now.profile, looked.now.owner);
+          if (looked) { timer.set(looked.now.profile, looked.now.owner); runsWith = looked.now.profile; }
           // Marked said once OpenCode has taken it, never before: a notice it didn't take is looked for again.
           if (looked?.notice) give(looked.notice, [], () => saidChange(configFile(o.file), looked.now));
         } finally { await c.close(); }

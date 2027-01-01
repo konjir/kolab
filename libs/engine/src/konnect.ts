@@ -10,7 +10,7 @@ import {
   ACCESS_LEVELS, ADMIN_DOER, MESSAGES_AT_ONCE, MAX_SEARCH_QUERY, MAX_SEARCHES_PER_MINUTE, SEARCH_EXCERPT_CHARS, SEARCH_SCAN_CAP, SEARCH_SPLIT_ACTORS,
   SEARCH_PAGE_DEFAULT, SEARCH_PAGE_MAX, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX, ACTIVITY_CONTEXT_MAX, ACTIVITY_MARKED_MAX, CHANNEL_NAME, GENERAL_CHANNEL, MAX_MENTIONS, groupIncludes, groupMentionOf, groupMentionsIn, type GroupMention, DEFAULT_AGENT_REPLY_CAP, MAX_AGENT_REPLY_CAP, MAX_CHANNELS, UNREAD_COUNT_CEILING, LEASE_NAME, MIN_LEASE_SECONDS,
   MAX_LEASE_SECONDS, DEFAULT_LEASE_SECONDS, MAX_LEASE_NOTE, MAX_LEASES_PER_MEMBER, MAX_LEASES,
-  PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, MAX_PROFILE_PURPOSE, MAX_PROFILE_LIST, ACT_FOR,
+  PROFILE_NAME, NOTE_NAME, MAX_PROFILES, MAX_PROFILE_INSTRUCTIONS, MAX_TEAM_GUIDANCE, MAX_PROFILE_PURPOSE, MAX_PROFILE_REMINDER, MAX_PROFILE_LIST, ACT_FOR,
   type ActFor, PERMISSION_LEVELS, type PermissionLevel, PROFILE_FIELDS, McpProblem, checkMcp, checkMcpServer, checkModels, type ProfileMcp, type ProfileModels, MAX_NOTE_TEXT, MAX_NOTE_SUMMARY,
   MAX_NOTES_PER_SCOPE, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_CONFIG_AGENT_WRITES_PER_HOUR,
   CONFIG_OWN_VERSIONS_KEPT, MAX_SCHEDULES, MAX_SCHEDULE_WORDS, MIN_SCHEDULE_EVERY_S, SCHEDULE_EVERY,
@@ -7020,14 +7020,14 @@ export class Konnect {
         ? { ...x, last_run: was.last_run, ...(typeof was.last_run_by === 'string' ? { last_run_by: was.last_run_by } : {}) } : x;
     });
     const row = (await tx.query<ProfileRow>(
-      `insert into agent_profile(owner, team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, mcp, models, removed, version, updated_by, updated_at)
-       values ($1, $14, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $13::jsonb, $15::jsonb, $16::jsonb, $9, $10, $11, $12::timestamptz)
+      `insert into agent_profile(owner, team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, mcp, models, removed, version, updated_by, updated_at, reminder)
+       values ($1, $14, $2, $3, $4, $5, $6::text[], $7::text[], $8::jsonb, $13::jsonb, $15::jsonb, $16::jsonb, $9, $10, $11, $12::timestamptz, $17)
        on conflict (owner, team_id, name) do update set purpose = excluded.purpose, instructions = excluded.instructions, act_for = excluded.act_for,
          directed_by = excluded.directed_by, wake_on = excluded.wake_on, permissions = excluded.permissions, schedules = excluded.schedules,
-         mcp = excluded.mcp, models = excluded.models,
+         mcp = excluded.mcp, models = excluded.models, reminder = excluded.reminder,
          removed = excluded.removed, version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at
        returning ${PROFILE_COLUMNS}`,
-      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at, JSON.stringify(kept), team, JSON.stringify(p.mcp), JSON.stringify(p.models)])).rows[0];
+      [owner, name, p.purpose, p.instructions, p.act_for, p.directed_by, p.wake_on, p.permissions === null ? null : JSON.stringify(p.permissions), removed, version, by, at, JSON.stringify(kept), team, JSON.stringify(p.mcp), JSON.stringify(p.models), p.reminder])).rows[0];
     await tx.query(
       `insert into agent_profile_version(owner, team_id, name, version, content, written_by, written_at, reverted_from) values ($1, $8, $2, $3, $4::jsonb, $5, $6::timestamptz, $7)`,
       [owner, name, version, JSON.stringify({ ...p, ...(removed ? { removed: true } : {}) }), by, at, revertedFrom ?? null, team]);
@@ -8839,11 +8839,11 @@ const outboxId = monotonicFactory();
 type ScheduleContent = Omit<ProfileSchedule, 'last_run'>;
 /** A schedule as its profile's row keeps it: with when it last fired, and who said so. */
 type KeptSchedule = ScheduleContent & { last_run?: string; last_run_by?: string };
-type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'> & { schedules: ScheduleContent[] };
+type ProfileContent = Pick<AgentProfile, 'purpose' | 'instructions' | 'reminder' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'> & { schedules: ScheduleContent[] };
 /** What konjir_set_profile may name: any of a profile's fields. */
 export type ProfileChanges = Partial<ProfileContent>;
-const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {} };
-const PROFILE_COLUMNS = 'team_id, name, purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, mcp, models, removed, version, updated_by, updated_at';
+const EMPTY_PROFILE: ProfileContent = { purpose: '', instructions: '', reminder: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {} };
+const PROFILE_COLUMNS = 'team_id, name, purpose, instructions, reminder, act_for, directed_by, wake_on, permissions, schedules, mcp, models, removed, version, updated_by, updated_at';
 /** A profile's row, in its team. */
 type ProfileRow = Omit<ProfileContent, 'schedules'> & { team_id: string; schedules: KeptSchedule[]; name: string; removed: boolean; version: number; updated_by: string; updated_at: Date | string };
 /** A schedule's own fields, in one order whatever kept them, so two that say the same compare equal. */
@@ -8858,7 +8858,7 @@ const schedulesOf = (kept: unknown): ScheduleContent[] => (Array.isArray(kept) ?
 const mcpOf = (kept: unknown): ProfileMcp[] => (Array.isArray(kept) ? kept.flatMap((x) => { try { return [checkMcpServer(x)]; } catch { return []; } }) : []);
 const modelsOf = (kept: unknown): ProfileModels => { try { return checkModels(kept ?? {}); } catch { return {}; } };
 const contentOf = (r: ProfileRow): ProfileContent => ({
-  purpose: r.purpose, instructions: r.instructions, act_for: r.act_for, directed_by: r.directed_by, wake_on: r.wake_on, permissions: r.permissions,
+  purpose: r.purpose, instructions: r.instructions, reminder: r.reminder, act_for: r.act_for, directed_by: r.directed_by, wake_on: r.wake_on, permissions: r.permissions,
   schedules: schedulesOf(r.schedules), mcp: mcpOf(r.mcp), models: modelsOf(r.models),
 });
 /** A version's kept JSON, as a profile's content: whatever a later release leaves out reads as empty. */
@@ -8946,6 +8946,7 @@ function checkProfileChanges(changes: unknown): ProfileChanges {
   const out: ProfileChanges = {};
   if (c.purpose !== undefined) out.purpose = checkLine('a profile\'s purpose', c.purpose, MAX_PROFILE_PURPOSE);
   if (c.instructions !== undefined) { checkConfigText('instructions', c.instructions, MAX_PROFILE_INSTRUCTIONS); out.instructions = c.instructions; }
+  if (c.reminder !== undefined) { checkConfigText('a profile\'s reminder', c.reminder, MAX_PROFILE_REMINDER); out.reminder = c.reminder.trim(); }
   if (c.act_for !== undefined) {
     if (c.act_for !== null && !(ACT_FOR as readonly unknown[]).includes(c.act_for)) throw new LimitError(`act_for is one of ${ACT_FOR.join(', ')}, or null to leave it to where the agent starts`);
     out.act_for = c.act_for as ActFor | null;

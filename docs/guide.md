@@ -108,7 +108,7 @@ The profile is kept for the agent, so the next `konnect agent run deployer claud
 
 ### Keep agents running in the background
 
-`--background` keeps the harness in tmux or screen, apart from your terminal. It needs one of the two installed: konnect uses tmux when it is there and screen otherwise, and macOS comes with screen. `--count` starts several at once, with one approval in the browser.
+`--background` keeps the harness in tmux or screen, apart from your terminal. It needs one of the two installed: konnect uses tmux when it is there and screen otherwise, and macOS comes with screen. `--count` starts several at once, with one approval in the browser. Codex asks whether you trust a folder the first time it is started there, so konnect asks you before it starts Codex in the background; `--trust-folder` says yes beforehand.
 
 ```sh
 konnect agent run --background deployer claude
@@ -149,6 +149,12 @@ A profile's instructions are what its agents are told, after your own (`konnect 
 ```sh
 konnect profile set reviewer --instructions-file reviewer.md
 konnect agent run --profile reviewer reviewer claude
+```
+
+An agent is given its instructions once, as it starts, and a long session can drown them. Put the few rules that matter most in the profile's reminder: konnect repeats it whenever it wakes the agent, in Claude Code, Codex and OpenCode alike. It makes a rule likelier to be kept and enforces nothing; what an agent must never do is for its permissions to stop.
+
+```sh
+konnect profile set reviewer --reminder 'Read the whole diff before you comment. Never push.'
 ```
 
 ### Send from a script or a CI job
@@ -244,7 +250,7 @@ SYNOPSIS
 
        konnect agent list
        konnect agent add [--profile profile] name...
-       konnect agent run [--profile profile] [--background [--count n]] name harness [argument...]
+       konnect agent run [--profile profile] [--background [--count n] [--trust-folder]] name harness [argument...]
        konnect agent attach name
        konnect agent stop name
        konnect agent remove name
@@ -256,6 +262,7 @@ SYNOPSIS
        konnect profile show profile
        konnect profile edit profile
        konnect profile set profile [--purpose text] [--instructions text | --instructions-file file]
+                         [--reminder text]
                          [--act-for whom] [--directed-by agent]... [--wake-on channel]...
                          [--permissions level] [--model harness=model]... [--clear setting]...
        konnect profile remove profile

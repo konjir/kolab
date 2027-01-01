@@ -8,7 +8,7 @@ import { PREVIEW_SAID, SHOWN_PARTS, agentForProfile, guidanceHref, previewInput,
 
 const profile = (over: Partial<AgentProfile> = {}): AgentProfile => ({
   name: 'researcher', purpose: 'reads papers', instructions: 'Cite what you read.', act_for: null, directed_by: [], wake_on: [], permissions: null,
-  schedules: [], mcp: [], models: {}, version: 3, updated_by: 'ann', updated_at: '2026-12-19T00:00:00Z', ...over,
+  reminder: '', schedules: [], mcp: [], models: {}, version: 3, updated_by: 'ann', updated_at: '2026-12-19T00:00:00Z', ...over,
 });
 const note = (name: string, of = '') => ({ profile: of, name, summary: `About ${name}.`, version: 1, updated_by: 'ann', updated_at: '2026-12-19T00:00:00Z' });
 /** The service's answer, as the app reads it (readConfig). */

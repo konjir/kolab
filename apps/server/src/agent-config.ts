@@ -9,7 +9,7 @@ import * as z from 'zod/v4';
 import { Konnect, LimitError } from '@konjir/engine';
 import {
   ACT_FOR, CONFIG_CHANGES_AT_ONCE, CONFIG_REMOVED_KEPT_DAYS, MAX_CONFIG_VERSIONS, MAX_CONFIG_WRITES_PER_HOUR, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_NOTES_PER_SCOPE,
-  MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MIN_SCHEDULE_EVERY_S, PERMISSION_LEVELS, MAX_PROFILE_MCP, HARNESSES,
+  MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_PURPOSE, MAX_PROFILE_REMINDER, MAX_PROFILES, MAX_SCHEDULE_WORDS, MAX_SCHEDULES, MIN_SCHEDULE_EVERY_S, PERMISSION_LEVELS, MAX_PROFILE_MCP, HARNESSES,
   MAX_TEAM_GUIDANCE,
 } from '@konjir/types';
 import { args } from './args.js';
@@ -56,6 +56,7 @@ const setProfile = args({
   use_base: z.array(z.string()).optional().describe('Older konnects\' word: refused'),
   purpose: z.string().optional().describe(`One line saying what the profile is for, at most ${MAX_PROFILE_PURPOSE} characters`),
   instructions: z.string().optional().describe(`Told to its agent, at most ${MAX_PROFILE_INSTRUCTIONS.toLocaleString('en-US')} characters`),
+  reminder: z.string().optional().describe(`The few rules that matter most, repeated to its agent whenever konnect wakes it, at most ${MAX_PROFILE_REMINDER} characters; empty for none`),
   act_for: z.enum(ACT_FOR).nullable().optional().describe('Whose messages it carries out; null: where it starts decides'),
   directed_by: z.array(z.string()).optional().describe(`Agents, by label, whose messages it also carries out; at most ${MAX_PROFILE_LIST}`),
   wake_on: z.array(z.string()).optional().describe(`Channels whose every message wakes it; at most ${MAX_PROFILE_LIST}`),

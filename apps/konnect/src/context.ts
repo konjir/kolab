@@ -45,6 +45,8 @@ export interface IO {
   exec?: (cmd: string, args: string[], cwd: string) => Promise<{ code: number; out: string }>;
   /** Sends a signal to a process, or with a negative number to a group of them, and says whether any took it; signal 0 only asks. By default it is sent. */
   signal?: (pid: number, signal: NodeJS.Signals | 0) => boolean;
+  /** Codex's own settings (codex-trust.ts): which folders it was told to trust; by default Codex is asked, started in `cwd`. */
+  codexSettings?: (cwd: string) => import('./codex-trust.js').CodexSettings;
   /** A free port for OpenCode's own server, and what wakes OpenCode on it; by default a real port and konnect's own waker (opencode.ts). */
   port?: () => Promise<number>;
   wakeOpenCode?: (o: import('./opencode.js').OpenCodeWake) => Promise<() => Promise<void>>;
