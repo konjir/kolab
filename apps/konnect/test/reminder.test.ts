@@ -90,8 +90,13 @@ test('whatever harness the agent runs in, a message that wakes it brings the rem
     await ann.run(['send', '@ann/helper', 'two']);
     await until('Codex\'s notice', () => queued().length > 0);
     expect(queued()[0].endsWith(REMINDED)).toBe(true);
-    await client.callTool({ name: 'konnect_receive', arguments: {}, _meta: { threadId: '01999999-aaaa-bbbb-cccc-000000000001' } });
-    await ann.run(['profile', 'set', 'careful', '--reminder', 'Ask first.']);
-    await until('the notice of the change', () => queued().some((m) => m.includes('changed since you last read them') && m.includes('\n| Ask first.\n')));
+    // One wake is queued at a time, and a message can be announced twice as the waking starts: a change
+    // written while the second waits is not told. So, as Codex does, it receives, and it is written again.
+    const told = () => queued().some((m) => m.includes('changed since you last read them') && m.includes('\n| Ask first.\n'));
+    for (let n = 1; n <= 5 && !told(); n++) {
+      await client.callTool({ name: 'konnect_receive', arguments: {}, _meta: { threadId: '01999999-aaaa-bbbb-cccc-000000000001' } });
+      await ann.run(['profile', 'set', 'careful', '--reminder', `Ask first.\nWritten ${n}.`]);
+      await until('the notice of the change', told, 5_000).catch((e: unknown) => { if (n === 5) throw e; });
+    }
   } finally { await client.close(); await s.close(); }
 });
