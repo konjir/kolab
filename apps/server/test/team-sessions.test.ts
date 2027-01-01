@@ -50,10 +50,10 @@ async function serve() {
   // Ann's sign-in to konnect's web pages, in hub: a grant of konjir-web, as its callback leaves one.
   const web = await webSignIn(konnect, 'ann', 'hub');
   const cookie = `konjir_session=${encodeURIComponent(web.access)}`;
-  const tool = (name: string, headers: Record<string, string>) => send(port, 'POST', '/mcp', {
+  const tool = (name: string, headers: Record<string, string>, args: Record<string, unknown> = {}) => send(port, 'POST', '/mcp', {
     host, origin, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
     'mcp-protocol-version': PROTOCOL, 'mcp-method': 'tools/call', 'mcp-name': name, ...headers,
-  }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {}, _meta: META } }));
+  }, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args, _meta: META } }));
   return { konnect, port, host, origin, web, cookie, tool };
 }
 
@@ -72,6 +72,18 @@ test('one cookie works in each of the person\'s teams, named on each request; wi
   // The person's teams, from the one sign-in.
   const teams = result(await tool('konjir_list_my_teams', { cookie, 'konjir-kolab': 'ops' })) as { teams: { team: string; current: boolean }[] };
   expect(teams.teams.map((t) => [t.team, t.current])).toStrictEqual([['hub', false], ['ops', true]]);
+});
+
+test('konnect in a browser reads and sets notification prefs with the person\'s cookie, in the team they signed in to and another they belong to', async () => {
+  const { tool, cookie } = await serve();
+  for (const [team, headers] of [['hub', {}], ['ops', { 'konjir-team': 'ops' }]] as const) {
+    const first = await tool('konjir_get_notification_prefs', { cookie, ...headers });
+    expect([first.status, result(first)]).toStrictEqual([200, { team, kolab: team, level: 'mentions_and_dms', muted_channels: [], hide_preview: false, agents: {} }]);
+    const set = await tool('konjir_set_notification_prefs', { cookie, ...headers }, { level: 'all', hide_preview: true });
+    expect([set.status, result(set)]).toStrictEqual([200, { team, kolab: team, level: 'all', muted_channels: [], hide_preview: true, agents: {} }]);
+    const again = await tool('konjir_get_notification_prefs', { cookie, ...headers });
+    expect([again.status, result(again)]).toStrictEqual([200, { team, kolab: team, level: 'all', muted_channels: [], hide_preview: true, agents: {} }]);
+  }
 });
 
 test('a team the person isn\'t a member of is refused, 403, readable by konnect\'s page, the same whether it exists or not; the sign-in stays', async () => {
