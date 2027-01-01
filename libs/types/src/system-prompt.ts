@@ -35,6 +35,8 @@ export interface PromptNote { profile: string; name: string; summary: string }
 /** A profile, as the prompt reads it: what it says, and what it sets of whom its agent obeys and what wakes it. */
 export interface PromptProfile {
   name: string; purpose: string; instructions: string;
+  /** Repeated in every notice that wakes the agent; none from a service older than it. */
+  reminder?: string;
   act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[];
 }
 /**
@@ -152,6 +154,7 @@ export function systemPromptParts(p: PromptParts): SystemPromptParts {
     const its = p.config.profile;
     if (its?.instructions.trim()) profile = `The instructions of your profile ${its.name}${its.purpose.trim() ? ` (${its.purpose.trim()})` : ''}:\n\n${its.instructions.trim()}`;
     else if (its) profile = `You run with the profile ${its.name}${its.purpose.trim() ? ` (${its.purpose.trim()})` : ''}, which has no instructions of its own yet.`;
+    if (its?.reminder?.trim()) profile += `\n\nThe reminder of your profile ${its.name}, which konnect repeats whenever it wakes you:\n\n${its.reminder.trim()}`;
   }
   // The team's guidance, under konnect's words for what it is: said only when there is some.
   const guidance = p.config?.guidance?.text.trim();

@@ -8,7 +8,7 @@
  * writeNote, versions, revert, …).
  */
 import {
-  AGENT_LABEL, CHANNEL_NAME, HARNESSES, OPENCODE2_KONNECT, runLine, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_MCP, MAX_PROFILE_PURPOSE,
+  AGENT_LABEL, CHANNEL_NAME, HARNESSES, OPENCODE2_KONNECT, runLine, MAX_NOTE_SUMMARY, MAX_NOTE_TEXT, MAX_PROFILE_INSTRUCTIONS, MAX_PROFILE_LIST, MAX_PROFILE_MCP, MAX_PROFILE_PURPOSE, MAX_PROFILE_REMINDER,
   McpProblem, NOTE_NAME, PROFILE_NAME, checkMcpServer, checkModels, namedIn, textLength,
   HARNESS_NAMES, type ActFor, type AgentProfile, type AgentRuns, type AgentStatus, type ConfigVersion, type Harness, type PermissionLevel, type ProfileMcp, type ProfileModels, type ProfilePermissions,
 } from '@konjir/types';
@@ -17,7 +17,7 @@ import { written, type Schedule } from './config/schedules.ts';
 
 // ---- what the screens say and check ----
 
-export const LIMITS = { instructions: MAX_PROFILE_INSTRUCTIONS, purpose: MAX_PROFILE_PURPOSE, summary: MAX_NOTE_SUMMARY, note: MAX_NOTE_TEXT } as const;
+export const LIMITS = { instructions: MAX_PROFILE_INSTRUCTIONS, purpose: MAX_PROFILE_PURPOSE, reminder: MAX_PROFILE_REMINDER, summary: MAX_NOTE_SUMMARY, note: MAX_NOTE_TEXT } as const;
 
 /** A count shows once a text is within a fifth of its limit, as the composer's does near the end. */
 export const countShows = (text: string, max: number) => textLength(text) > max - Math.min(2_000, Math.ceil(max / 5));
@@ -117,7 +117,7 @@ export type ModelsDraft = Record<Harness, string>;
 
 /** A profile's fields as its form holds them; its schedules without when each last ran, which is never written. */
 export interface ProfileDraft {
-  purpose: string; instructions: string; act_for: ActFor | null; directed_by: string[]; wake_on: string[]; level: PermissionLevel;
+  purpose: string; instructions: string; reminder: string; act_for: ActFor | null; directed_by: string[]; wake_on: string[]; level: PermissionLevel;
   mcp: ProfileMcp[]; models: ModelsDraft; schedules: Schedule[];
 }
 
@@ -126,9 +126,9 @@ export const modelsDraftOf = (m: ProfileModels | undefined): ModelsDraft => Obje
 /** The models a form names: none for an empty field. */
 export const modelsOf = (d: ModelsDraft): ProfileModels => Object.fromEntries(HARNESSES.flatMap((h) => (d[h].trim() ? [[h, d[h].trim()]] : []))) as ProfileModels;
 
-/** An older service's profile has no mcp, models or schedules: read as none. */
-export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'> & Partial<Pick<AgentProfile, 'mcp' | 'models' | 'schedules'>>): ProfileDraft => ({
-  purpose: p.purpose, instructions: p.instructions, act_for: p.act_for, directed_by: [...p.directed_by], wake_on: [...p.wake_on], level: p.permissions?.level ?? 'ask',
+/** An older service's profile has no reminder, mcp, models or schedules: read as none. */
+export const draftOf = (p: Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions'> & Partial<Pick<AgentProfile, 'reminder' | 'mcp' | 'models' | 'schedules'>>): ProfileDraft => ({
+  purpose: p.purpose, instructions: p.instructions, reminder: p.reminder ?? '', act_for: p.act_for, directed_by: [...p.directed_by], wake_on: [...p.wake_on], level: p.permissions?.level ?? 'ask',
   mcp: structuredClone(p.mcp ?? []), models: modelsDraftOf(p.models), schedules: (p.schedules ?? []).map(written),
 });
 
@@ -142,6 +142,7 @@ export function changesOf(read: ProfileDraft, d: ProfileDraft): ProfileChanges {
   const out: ProfileChanges = {};
   if (d.purpose.trim() !== read.purpose.trim()) out.purpose = d.purpose.trim();
   if (d.instructions !== read.instructions) out.instructions = d.instructions;
+  if (d.reminder.trim() !== read.reminder.trim()) out.reminder = d.reminder.trim();
   if (d.act_for !== read.act_for) out.act_for = d.act_for;
   if (!same(d.directed_by, read.directed_by)) out.directed_by = [...d.directed_by];
   if (!same(d.wake_on, read.wake_on)) out.wake_on = [...d.wake_on];
@@ -172,6 +173,7 @@ export const REACHES: Record<Reach, { title: string; says: string }> = {
 export const SETTINGS = {
   purpose: { name: 'Purpose', reach: 'live' },
   instructions: { name: 'Instructions', reach: 'live' },
+  reminder: { name: 'Reminder', reach: 'live' },
   schedules: { name: 'Schedules', reach: 'live' },
   act_for: { name: 'Takes work from', reach: 'start' },
   directed_by: { name: 'Takes work from', reach: 'start' },
@@ -224,6 +226,7 @@ export function savedSaid(changes: ProfileChanges, running: readonly RunningAgen
 export function draftProblem(d: ProfileDraft): string | undefined {
   if (isOver(d.purpose.trim(), LIMITS.purpose)) return `A purpose is at most ${LIMITS.purpose} characters.`;
   if (isOver(d.instructions, LIMITS.instructions)) return `Instructions are at most ${LIMITS.instructions.toLocaleString('en-US')} characters.`;
+  if (isOver(d.reminder.trim(), LIMITS.reminder)) return `A reminder is at most ${LIMITS.reminder} characters.`;
   if (d.mcp.length > MAX_PROFILE_MCP) return `A profile has at most ${MAX_PROFILE_MCP} MCP servers.`;
   return directedByProblem(d.directed_by) ?? wakeOnProblem(d.wake_on) ?? problemOf(() => checkModels(modelsOf(d.models)));
 }

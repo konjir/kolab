@@ -83,6 +83,8 @@ const AGENT = `  konnect agent list                your agents in the team, what
   --background                      keep the harness running in tmux or screen, apart from this terminal
   --count <n>                       with --background: start <n> agents, <name>-1 to <name>-<n>, each
                                     with the profile --profile names
+  --trust-folder                    with --background, for codex: you trust this folder. Codex asks
+                                    the first time in one; without this, konnect asks you for it
 
   The profile is read as the agent starts, and konnect says the permissions it starts with. A flag of
   the harness's own for the same thing, after its name, wins. A running agent is told when its
@@ -136,6 +138,9 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
   --purpose <text>                  one line saying what it is for
   --instructions <text>             what its agent is told, after your own instructions
   --instructions-file <file>        the same, from a file; - for standard input
+  --reminder <text>                 the few rules that matter most, at most 600 characters: repeated
+                                    to its agent whenever konnect wakes it, so a long session
+                                    doesn't drown them
   And these once it is stopped and started again:
   --act-for me|nobody|team          whose messages its agent carries out: yours (me), unless set;
                                     nobody's; or any teammate's (team)
@@ -150,8 +155,8 @@ const CONFIG = `  konnect instructions [show]       your instructions, which eve
                                     opencode), in the harness's own words; <harness>= clears it.
                                     A --model you give the harness after its name wins
   And:
-  --clear <setting>                 purpose, instructions, act-for, directed-by, wake-on or
-                                    permissions: back to nothing; once for each
+  --clear <setting>                 purpose, instructions, reminder, act-for, directed-by, wake-on
+                                    or permissions: back to nothing; once for each
 
   A schedule's time is a cron line (minute hour day-of-month month day-of-week, in numbers, read
   in --tz, this machine's zone unless given; five minutes at least between any two of its

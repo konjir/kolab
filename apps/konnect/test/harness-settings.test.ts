@@ -69,6 +69,8 @@ test('a profile\'s MCP servers, beside konnect\'s own, in each harness\'s own wo
   const codex = codexOf(toolCommand('codex', 'konnect-a', entry, [], undefined, undefined, 'ask', undefined, { mcp: [github, { ...files, env: { HOME: '${HOME}', MODE: 'read' } }] }).args);
   expect(codex).toEqual(expect.arrayContaining([
     'mcp_servers.konnect-a.default_tools_approval_mode="approve"',
+    // konnect's own tools are in front of the model, never left for it to search for; the profile's are as Codex has them.
+    'mcp_servers.konnect-a.omit_tools_from=["deferred", "code_mode"]',
     'mcp_servers.github.url="https://api.example.com/mcp/"',
     'mcp_servers.github.bearer_token_env_var="GITHUB_TOKEN"',
     'mcp_servers.github.http_headers={ X-Team = "hub" }',
@@ -80,6 +82,7 @@ test('a profile\'s MCP servers, beside konnect\'s own, in each harness\'s own wo
     'mcp_servers.files.env_vars=["HOME"]',
     'mcp_servers.files.default_tools_approval_mode="prompt"',
   ]));
+  expect(codex.filter((w) => w.includes('omit_tools_from'))).toHaveLength(1);
   expect(codex.join('\n')).not.toMatch(/\$\{/);
 
   // OpenCode: mcp.<name>, remote or local, a name written {env:NAME}.

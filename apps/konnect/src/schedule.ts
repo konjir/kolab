@@ -292,6 +292,11 @@ export const cleaned = (text: string) => escapeTags(text.replace(/\r\n?/g, '\n')
 /** Whose profile it is and who last wrote it, for the notice. */
 export interface NoticeProfile { name: string; owner?: string; updated_by?: string }
 
+/** Who last wrote the profile, in a sentence led by a space; '' when konnect doesn't know. */
+export const writtenBy = (p: NoticeProfile): string => (typeof p.updated_by === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(p.updated_by) && typeof p.owner === 'string' && p.owner
+  ? (p.updated_by === p.owner ? ` The profile was last written by your owner, @${p.owner}.` : p.updated_by.startsWith(`${p.owner}-`) ? ` The profile was last written by @${p.owner}/${p.updated_by.slice(p.owner.length + 1)}, an agent of your owner's, not by your owner.` : '')
+  : '');
+
 /**
  * What an agent is told when a schedule fires: the time, as the schedule's zone reads it, and the
  * schedule's own words, marked as that and nothing more. The words are a person's or an agent's
@@ -305,9 +310,7 @@ export function noticeOf(s: ProfileSchedule, now: number, profile: NoticeProfile
   const at = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(new Date(now));
   const day = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long' }).format(new Date(now));
   const [first = '', ...more] = cleaned(s.words).trim().split('\n');
-  const by = typeof p.updated_by === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(p.updated_by) && typeof p.owner === 'string' && p.owner
-    ? (p.updated_by === p.owner ? ` The profile was last written by your owner, @${p.owner}.` : p.updated_by.startsWith(`${p.owner}-`) ? ` The profile was last written by @${p.owner}/${p.updated_by.slice(p.owner.length + 1)}, an agent of your owner's, not by your owner.` : '')
-    : '';
+  const by = writtenBy(p);
   return [
     `It is ${at} on ${day}. Your schedule "${s.name}" says: ${first}`,
     ...more.map((l) => `| ${l}`),

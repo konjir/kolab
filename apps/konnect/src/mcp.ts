@@ -18,7 +18,7 @@
  *   konnect_instructions {}                 what it runs under now: its owner's instructions, its profile's, the memory index
  *   konnect_instructions_set {text, version}        konnect instructions set
  *   konnect_profile_list {}                 konnect profile list
- *   konnect_profile_set {name, version?, purpose?, instructions?, wake_on?}   konnect profile set, without what is its owner's alone
+ *   konnect_profile_set {name, version?, purpose?, instructions?, reminder?, wake_on?}   konnect profile set, without what is its owner's alone
  *   konnect_memory_list {profile?}          konnect memory list
  *   konnect_memory_read {name, profile?}    konnect memory show
  *   konnect_memory_write {name, profile?, version?, summary, text}
@@ -112,6 +112,7 @@ import { readAll, readOne, send, targetOf, type Block } from './chat.js';
 import { formatLeases, until } from './cmd-lease.js';
 import { MAX_INSTRUCTIONS, MAX_LINE, MAX_NOTE, NO_CONFIG, configFile, configFor, keepConfig, lookNow, readKept, sameBody, saidChange, versions, versionsRead, worded, writer, type AgentConfig, type Profile } from './config.js';
 import { MAX_SCHEDULES, MAX_SCHEDULE_WORDS, ScheduleTimer, cronLine, localZone, schedFile, scheduleFault, schedulesOf, startCounting, timeSays, unrunnableSays, writable, type ProfileSchedule } from './schedule.js';
+import { MAX_REMINDER, withReminder, type Reminding } from './reminder.js';
 import { channelName, formatChannels, formatTeam, memberJson, printable, shownActor, storedName, type AgentState, type Member } from './names.js';
 import { systemPrompt, systemPromptParts, type PromptParts } from './system-prompt.js';
 import { KeptMembers } from './kept-members.js';
@@ -361,7 +362,10 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   startCounting(opts.schedFile ?? schedFile(opts.file), clock());
   /** When the agent last called konnect: all this server sees of whether it works. */
   let lastCall = clock();
-  const readConfig = async (c: TeamClient) => { const now = await configFor(c, opts.label, opts.profile); schedules.set(now.profile, now.owner); return now; };
+  /** The profile the agent runs with, as last read: its schedules are followed, and its reminder goes with every notice (reminder.ts). */
+  let runsWith: Reminding | undefined;
+  const follow = (profile: AgentConfig['profile'] | undefined, owner: string | undefined) => { schedules.set(profile, owner); runsWith = profile ? { ...profile, ...(owner ? { owner } : {}) } : undefined; };
+  const readConfig = async (c: TeamClient) => { const now = await configFor(c, opts.label, opts.profile); follow(now.profile, now.owner); return now; };
   /** Reads and writes of the configuration, one at a time: a look for a change never runs across the agent's own write. */
   let configs: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -385,10 +389,10 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       const c = await client?.catch(() => undefined);
       if (!c) return;
       const looked = await lookNow(c, opts.label, opts.profile, keptFile);
-      if (looked) schedules.set(looked.now.profile, looked.now.owner);
+      if (looked) follow(looked.now.profile, looked.now.owner);
       const changed = looked?.notice ? { notice: looked.notice, now: looked.now } : undefined;
       if (!changed) return;
-      const told = opts.codex ? await wakeCodex(changed.notice) : server.isConnected() && await server.server.notification({ method: 'notifications/claude/channel', params: { content: changed.notice, meta: { kind: 'konnect', instructions: 'changed' } } } as never).then(() => true, () => false);
+      const told = opts.codex ? await wakeCodex(withReminder(changed.notice, runsWith)) : server.isConnected() && await server.server.notification({ method: 'notifications/claude/channel', params: { content: withReminder(changed.notice, runsWith), meta: { kind: 'konnect', instructions: 'changed' } } } as never).then(() => true, () => false);
       if (told) saidChange(keptFile, changed.now);
     }).catch(() => undefined);
   };
@@ -432,9 +436,9 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       describe: { startup: messages.startup, change: (uri, before, after) => { lookForChanged(sameBody(before, after)); return messages.change(uri, before, after); } },
       loginCommand: `konnect agent add ${opts.label} (run by the agent's owner)`,
       forward: async (m) => {
-        if (opts.codex) { await wakeCodex(m.content); return; }
+        if (opts.codex) { await wakeCodex(withReminder(m.content, runsWith)); return; }
         if (!server.isConnected()) return;
-        await server.server.notification({ method: 'notifications/claude/channel', params: { content: m.content, meta: m.meta } } as never);
+        await server.server.notification({ method: 'notifications/claude/channel', params: { content: withReminder(m.content, runsWith), meta: m.meta } } as never);
       },
       log: (line) => log(`konnect mcp: ${line}`),
       ...(opts.backoff ? { backoff: opts.backoff } : {}),
@@ -500,7 +504,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
   if (!started?.config && !keepsNone && (config || !notItsLogin)) keepConfig(keptFile, config ?? NO_CONFIG);
   // Its owner, when the service didn't say in time, as the kept copy names them.
   const owner = opts.owner ?? started?.owner ?? (started ? undefined : config?.owner);
-  schedules.set(config?.profile, owner);
+  follow(config?.profile, owner);
   // A schedule this konnect can't run doesn't fire, and isn't passed over without a word: said as the agent starts.
   for (const line of unrunnableSays(config?.profile)) log(`konnect: ${line}`);
   const parts: PromptParts = { team: opts.team, name: opts.label, owner, actFor: opts.actFor, directedBy: opts.directedBy, wakeOn: opts.wakeOn, own: opts.own, ...(config ? { config } : {}) };
@@ -986,7 +990,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
         ].join('\n\n'),
         data: {
           owner: now.owner, instructions: now.instructions, ...(now.team_instructions ? { team: now.team, team_instructions: now.team_instructions } : {}),
-          profile: profile ? { name: profile.name, purpose: profile.purpose, instructions: profile.instructions, wake_on: profile.wake_on, version: profile.version } : null, notes: now.notes,
+          profile: profile ? { name: profile.name, purpose: profile.purpose, instructions: profile.instructions, ...(profile.reminder !== undefined ? { reminder: profile.reminder } : {}), wake_on: profile.wake_on, version: profile.version } : null, notes: now.notes,
           ...(guidance ? { guidance } : {}),
         },
       };
@@ -1085,22 +1089,23 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
       }));
 
       server.registerTool('konnect_profile_set', {
-        description: `Write a profile of your owner's: what it is for, its instructions, and the channels that wake its agent. Only what you name changes. version is the one you read (konnect_instructions for your own profile, konnect_profile_list for another); leave it out to make a new profile. Whom a profile's agent obeys and what it does without asking are your owner's alone to set. Your owner sees every write, and can put an earlier one back.`,
+        description: `Write a profile of your owner's: what it is for, its instructions, its reminder, and the channels that wake its agent. Only what you name changes. version is the one you read (konnect_instructions for your own profile, konnect_profile_list for another); leave it out to make a new profile. Whom a profile's agent obeys and what it does without asking are your owner's alone to set. Your owner sees every write, and can put an earlier one back.`,
         inputSchema: z.object({
           name: z.string().describe('The profile\'s name: lowercase letters, digits and -, at most 24'),
           version: z.number().int().min(0).optional().describe('The version you read; leave out for a new profile'),
           purpose: z.string().max(MAX_LINE).optional().describe('One line saying what it is for'),
           instructions: z.string().max(MAX_INSTRUCTIONS).optional().describe('What an agent that runs with it is told, whole'),
+          reminder: z.string().max(MAX_REMINDER).optional().describe(`The few rules that matter most, repeated to its agent whenever konnect wakes it, at most ${MAX_REMINDER} characters; empty for none`),
           wake_on: z.array(z.string()).optional().describe('The channels whose every message wakes its agent, by name'),
         }),
-      }, config(async (c, a: { name: string; version?: number; purpose?: string; instructions?: string; wake_on?: string[] }) => {
+      }, config(async (c, a: { name: string; version?: number; purpose?: string; instructions?: string; reminder?: string; wake_on?: string[] }) => {
         if (!a.name) throw new Error('name the profile: your owner\'s own instructions are written with konnect_instructions_set');
-        // Only these three are ever sent: nothing an agent passes sets whom a profile's agent obeys or what it does unasked.
-        const changes = { ...(a.purpose !== undefined ? { purpose: a.purpose } : {}), ...(a.instructions !== undefined ? { instructions: a.instructions } : {}), ...(a.wake_on !== undefined ? { wake_on: a.wake_on.map((w) => w.replace(/^#/, '')) } : {}) };
-        if (!Object.keys(changes).length) throw new Error('say what to set: purpose, instructions or wake_on');
+        // Only these four are ever sent: nothing an agent passes sets whom a profile's agent obeys or what it does unasked.
+        const changes = { ...(a.purpose !== undefined ? { purpose: a.purpose } : {}), ...(a.instructions !== undefined ? { instructions: a.instructions } : {}), ...(a.reminder !== undefined ? { reminder: a.reminder } : {}), ...(a.wake_on !== undefined ? { wake_on: a.wake_on.map((w) => w.replace(/^#/, '')) } : {}) };
+        if (!Object.keys(changes).length) throw new Error('say what to set: purpose, instructions, reminder or wake_on');
         const r = await c.setProfile(a.name, changes, a.version);
         await keepNow(c);
-        return { text: r.changed ? `Profile ${r.profile.name} is written (version ${r.profile.version}).` : `Profile ${r.profile.name} says that already: nothing was written.`, data: { profile: { name: r.profile.name, purpose: r.profile.purpose, instructions: r.profile.instructions, wake_on: r.profile.wake_on, version: r.profile.version }, changed: r.changed } };
+        return { text: r.changed ? `Profile ${r.profile.name} is written (version ${r.profile.version}).` : `Profile ${r.profile.name} says that already: nothing was written.`, data: { profile: { name: r.profile.name, purpose: r.profile.purpose, instructions: r.profile.instructions, ...(r.profile.reminder !== undefined ? { reminder: r.profile.reminder } : {}), wake_on: r.profile.wake_on, version: r.profile.version }, changed: r.changed } };
       }));
 
       server.registerTool('konnect_memory_write', {
@@ -1144,7 +1149,7 @@ export async function serveMcp(opts: McpOptions, transport: Transport): Promise<
     if (!due) return Promise.resolve();
     ringing = true;
     return (async () => {
-      const told = opts.codex ? await wakeCodex(due.notice) : harnessReady && server.isConnected() && await server.server.notification({ method: 'notifications/claude/channel', params: { content: due.notice, meta: { kind: 'konnect', schedule: due.schedule.name } } } as never).then(() => true, () => false);
+      const told = opts.codex ? await wakeCodex(withReminder(due.notice, runsWith)) : harnessReady && server.isConnected() && await server.server.notification({ method: 'notifications/claude/channel', params: { content: withReminder(due.notice, runsWith), meta: { kind: 'konnect', schedule: due.schedule.name } } } as never).then(() => true, () => false);
       if (!told) return;
       schedules.fired(due.schedule.name);
       lastCall = clock();

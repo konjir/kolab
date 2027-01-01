@@ -40,6 +40,8 @@ export const MAX_INSTRUCTIONS = 16_000, MAX_NOTE = 8_000, MAX_LINE = 200;
 export interface Permissions { level: Level }
 export interface Profile {
   name: string; purpose: string; instructions: string;
+  /** Repeated in every notice that wakes its agent (reminder.ts); none from a service older than it. */
+  reminder?: string;
   act_for: ActFor | null; directed_by: string[]; wake_on: string[]; permissions: Permissions | null;
   /** Its schedules (schedule.ts); none from a service that keeps none yet. */
   schedules?: ProfileSchedule[];
@@ -71,7 +73,7 @@ export interface ConfigVersion {
   reverted_from?: number; removed?: true; content?: Record<string, unknown>;
 }
 /** What a write of a profile names: only what changes. */
-export interface ProfileChanges { purpose?: string; instructions?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[]; mcp?: ProfileMcp[]; models?: ProfileModels }
+export interface ProfileChanges { purpose?: string; instructions?: string; reminder?: string; act_for?: ActFor | null; directed_by?: string[]; wake_on?: string[]; permissions?: Permissions | null; schedules?: ProfileSchedule[]; mcp?: ProfileMcp[]; models?: ProfileModels }
 
 /**
  * What the agent `label` runs under: the person's instructions, the profile kept for it (else

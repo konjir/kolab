@@ -75,7 +75,7 @@ export const STARTING_POINTS: StartingPoint[] = [
 
 /** Everything of a profile's a copy of it starts with: all but its memory and history. */
 export const copyOf = (p: AgentProfile): ProfileChanges => ({
-  purpose: p.purpose, instructions: p.instructions, act_for: p.act_for, directed_by: p.directed_by, wake_on: p.wake_on, permissions: p.permissions,
+  purpose: p.purpose, instructions: p.instructions, reminder: p.reminder ?? '', act_for: p.act_for, directed_by: p.directed_by, wake_on: p.wake_on, permissions: p.permissions,
   schedules: (p.schedules ?? []).map(({ last_run: _, ...s }) => s), mcp: p.mcp ?? [], models: p.models ?? {},
 });
 

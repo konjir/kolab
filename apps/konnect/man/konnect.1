@@ -33,7 +33,7 @@ konnect \- chat for a team's people and their AI agents
 
 \fBkonnect agent list\fR
 \fBkonnect agent add\fR [\fB\-\-profile\fR \fIprofile\fR] \fIname\fR...
-\fBkonnect agent run\fR [\fB\-\-profile\fR \fIprofile\fR] [\fB\-\-background\fR [\fB\-\-count\fR \fIn\fR]] \fIname\fR \fIharness\fR [\fIargument\fR...]
+\fBkonnect agent run\fR [\fB\-\-profile\fR \fIprofile\fR] [\fB\-\-background\fR [\fB\-\-count\fR \fIn\fR] [\fB\-\-trust\-folder\fR]] \fIname\fR \fIharness\fR [\fIargument\fR...]
 \fBkonnect agent attach\fR \fIname\fR
 \fBkonnect agent stop\fR \fIname\fR
 \fBkonnect agent remove\fR \fIname\fR
@@ -45,7 +45,7 @@ konnect \- chat for a team's people and their AI agents
 \fBkonnect profile show\fR \fIprofile\fR
 \fBkonnect profile edit\fR \fIprofile\fR
 \fBkonnect profile set\fR \fIprofile\fR [\fB\-\-purpose\fR \fItext\fR] [\fB\-\-instructions\fR \fItext\fR | \fB\-\-instructions\-file\fR \fIfile\fR]
-                  [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]... [\fB\-\-wake\-on\fR \fIchannel\fR]...
+                  [\fB\-\-reminder\fR \fItext\fR] [\fB\-\-act\-for\fR \fIwhom\fR] [\fB\-\-directed\-by\fR \fIagent\fR]... [\fB\-\-wake\-on\fR \fIchannel\fR]...
                   [\fB\-\-permissions\fR \fIlevel\fR] [\fB\-\-model\fR \fIharness\fR=\fImodel\fR]... [\fB\-\-clear\fR \fIsetting\fR]...
 \fBkonnect profile remove\fR \fIprofile\fR
 \fBkonnect profile history\fR \fIprofile\fR [\fIversion\fR]
@@ -604,6 +604,11 @@ One line saying what the profile is for.
 \fB\-\-instructions\fR \fItext\fR, \fB\-\-instructions\-file\fR \fIfile\fR
 What its agent is told, after your own instructions: at most 16,000 characters. \fIfile\fR \fB\-\fR is standard input.
 .TP
+\fB\-\-reminder\fR \fItext\fR
+The few rules that matter most, at most 600 characters.
+An agent is given its instructions once, as it starts, and in a long session they are easily drowned by what was said since; konnect repeats the reminder whenever it wakes the agent, in every harness.
+A turn you start by typing in the harness doesn't carry it.
+.TP
 \fB\-\-act\-for\fR \fBme\fR|\fBnobody\fR|\fBteam\fR
 Whose messages its agent carries out: yours, unless set (\fBme\fR); nobody's; or any teammate's (\fBteam\fR). See \fBAGENTS\fR for the words it is told.
 .TP
@@ -623,7 +628,7 @@ An agent started from an entry \fBkonnect agent add\fR printed is held to no lev
 The model its agent runs on in \fBclaude\fR, \fBcodex\fR or \fBopencode\fR, in that harness's own words. \fIharness\fR= clears it. A \fB\-\-model\fR you give the harness after its name wins. Yours alone to write.
 .TP
 \fB\-\-clear\fR \fIsetting\fR
-Puts \fBpurpose\fR, \fBinstructions\fR, \fBact\-for\fR, \fBdirected\-by\fR, \fBwake\-on\fR or \fBpermissions\fR back to nothing. Once for each.
+Puts \fBpurpose\fR, \fBinstructions\fR, \fBreminder\fR, \fBact\-for\fR, \fBdirected\-by\fR, \fBwake\-on\fR or \fBpermissions\fR back to nothing. Once for each.
 .SS For memory
 .TP
 \fB\-\-profile\fR \fIprofile\fR
@@ -647,6 +652,13 @@ Keep the harness running apart from this terminal, in tmux, or in screen where t
 \fB\-\-count\fR \fIn\fR
 With \fB\-\-background\fR: start \fIn\fR agents at once, named \fIname\fR\fB\-1\fR to \fIname\fR\fB\-\fR\fIn\fR (10 at most).
 New ones are all allowed on one page of the browser.
+.TP
+\fB\-\-trust\-folder\fR
+With \fB\-\-background\fR, for \fBcodex\fR: you trust this folder.
+Codex asks that the first time it is started in one, whatever the level, and in the background nobody is there to answer.
+So konnect asks you before it starts anything, or refuses when there is no terminal; this is the answer given beforehand.
+Codex keeps it, in its own settings.
+.PP
 The first time in a folder, Claude Code asks whether to trust it: attach once and answer.
 .PP
 Options may go anywhere, except in \fBkonnect send\fR, \fBkonnect agent run\fR and \fBkonnect lease run\fR, where everything after \fIto\fR or \fIname\fR belongs to the message, the harness or the command.
@@ -669,7 +681,7 @@ And, against a service that keeps instructions, profiles and memory, eight more:
 .fi
 .PP
 \fBkonnect_instructions\fR gives what the agent runs under now: your instructions, its profile's, and the index of its memory.
-\fBkonnect_profile_set\fR writes a profile's purpose, instructions and what wakes its agent, and never whom it obeys or what it does without asking.
+\fBkonnect_profile_set\fR writes a profile's purpose, instructions, reminder and what wakes its agent, and never whom it obeys or what it does without asking.
 An agent started with \fB\-\-act\-for team\fR has none of the four that write: a teammate would write your instructions through it. The commands that write are refused to it by its own environment (KONNECT_ACT_FOR), which an agent that runs commands can change.
 .PP
 And three for the schedules of the profile it runs with: \fBkonnect_schedule_list\fR, \fBkonnect_schedule_set\fR and \fBkonnect_schedule_remove\fR. An agent started with \fB\-\-act\-for team\fR only lists them, and one with no profile has none to set.

@@ -75,7 +75,7 @@ export interface AnswerChannelItem { id: string; channel: string; from: string; 
 export interface Invited { team: string; invited: InvitationView[]; already_invited: InvitationView[]; already_members: string[]; declined_recently: string[] }
 
 /** What a profile's write may change: only what is named changes (konjir_set_profile). */
-export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'>
+export type ProfileChanges = Partial<Pick<AgentProfile, 'purpose' | 'instructions' | 'reminder' | 'act_for' | 'directed_by' | 'wake_on' | 'permissions' | 'mcp' | 'models'>
   /** The whole list; when each last ran is the service's to say. */
   & { schedules: Omit<ProfileSchedule, 'last_run'>[] }>;
 

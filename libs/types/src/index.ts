@@ -412,6 +412,8 @@ export interface AgentProfile {
   /** One line saying what it is for. */
   purpose: string;
   instructions: string;
+  /** The few rules that matter most, repeated to its agent in every notice that wakes it; '' for none. */
+  reminder: string;
   /** Whose messages its agent carries out; null leaves it to where the agent starts. */
   act_for: import('./limits.js').ActFor | null;
   /** The person's other agents, by label, whose messages its agent also carries out. */

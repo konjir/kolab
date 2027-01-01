@@ -93,7 +93,7 @@ export function previewOf(o: PreviewOf & { on?: string }): Preview {
 }
 
 /** What of a profile's draft the prompt reads: the fields of the profile's page that an agent is told. */
-export type PreviewDraft = Pick<PromptProfile, 'purpose' | 'instructions' | 'act_for' | 'directed_by' | 'wake_on'>;
+export type PreviewDraft = Pick<PromptProfile, 'purpose' | 'instructions' | 'reminder' | 'act_for' | 'directed_by' | 'wake_on'>;
 
 /**
  * The config a profile's page holds, with its draft in place of what is saved, so the preview
@@ -101,8 +101,8 @@ export type PreviewDraft = Pick<PromptProfile, 'purpose' | 'instructions' | 'act
  */
 export function withDraft<C extends PromptConfig>(config: C, draft: PreviewDraft | undefined): C {
   if (!config.profile || !draft) return config;
-  const { purpose, instructions, act_for, directed_by, wake_on } = draft;
-  return { ...config, profile: { ...config.profile, purpose, instructions, act_for, directed_by: [...(directed_by ?? [])], wake_on: [...(wake_on ?? [])] } };
+  const { purpose, instructions, reminder, act_for, directed_by, wake_on } = draft;
+  return { ...config, profile: { ...config.profile, purpose, instructions, ...(reminder !== undefined ? { reminder } : {}), act_for, directed_by: [...(directed_by ?? [])], wake_on: [...(wake_on ?? [])] } };
 }
 
 /**

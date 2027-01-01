@@ -385,6 +385,10 @@ export function toolCommand(tool: Tool, name: string, entry: { command: string; 
     // Its system prompt goes to Codex as its developer instructions (below), in a session that starts here: the agent's server is told, and doesn't give it a second time.
     const given = givenEnv(!!prompt?.trim() && !carriesOn(tool, extra), more);
     const args = ['-c', `${key}.command=${toml(entry.command)}`, '-c', `${key}.args=${toml(entry.args)}`, '-c', `${key}.env=${toml({ ...entry.env, ...given, KONNECT_WAKE: 'codex' })}`, '-c', `${key}.default_tools_approval_mode="approve"`];
+    // Codex keeps an MCP server's tools from the model until it searches for them, or hands them only to
+    // the code it writes (code mode), whichever its model takes; on Amazon Bedrock too. konnect's are how the
+    // agent hears from its team, so they are in front of it from the start. An older Codex passes over the key.
+    args.push('-c', `${key}.omit_tools_from=${toml(['deferred', 'code_mode'])}`);
     // The profile's servers: a secret by the variable's name, in Codex's own words for one, so konnect never reads it.
     for (const s of servers) {
       const k = `mcp_servers.${s.name}`;

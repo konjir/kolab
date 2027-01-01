@@ -12,7 +12,7 @@ import {
 import { changesHref, changesTarget, noteHref, profileHref, teamHref, versionHref } from '#lib/routes.ts';
 
 const PROFILE: AgentProfile = {
-  name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, schedules: [], mcp: [], models: {},
+  name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.', reminder: 'Never push.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], permissions: null, schedules: [], mcp: [], models: {},
   version: 2, updated_by: 'ann', updated_at: '2026-12-09T10:00:00Z',
 };
 
@@ -34,7 +34,7 @@ describe('what the screens check and say', () => {
   });
 
   test('the limits are the server\'s, and a count shows near each as the composer\'s does', () => {
-    expect(LIMITS).toEqual({ instructions: 16_000, purpose: 200, summary: 200, note: 8_000 });
+    expect(LIMITS).toEqual({ instructions: 16_000, purpose: 200, reminder: 600, summary: 200, note: 8_000 });
     expect(countShows('a'.repeat(14_000), LIMITS.instructions)).toBe(false);
     expect(countShows('a'.repeat(14_001), LIMITS.instructions)).toBe(true);
     expect(isOver('a'.repeat(201), LIMITS.purpose)).toBe(true);
@@ -44,10 +44,12 @@ describe('what the screens check and say', () => {
 
   test('a draft sends only what changed', () => {
     const read = draftOf(PROFILE);
-    expect(read).toEqual({ purpose: 'Reviews', instructions: 'Be kind.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], level: 'ask', mcp: [], models: { claude: '', codex: '', opencode: '' }, schedules: [] });
+    expect(read).toEqual({ purpose: 'Reviews', instructions: 'Be kind.', reminder: 'Never push.', act_for: 'me', directed_by: ['planner'], wake_on: ['reviews'], level: 'ask', mcp: [], models: { claude: '', codex: '', opencode: '' }, schedules: [] });
     expect(changesOf(read, read)).toEqual({});
     expect(changesOf(read, { ...read, purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] })).toEqual({ purpose: 'Reviews PRs', wake_on: ['reviews', 'builds'] });
     expect(changesOf(read, { ...read, act_for: null })).toEqual({ act_for: null });
+    expect(changesOf(read, { ...read, reminder: 'Never push. Ask first.' })).toEqual({ reminder: 'Never push. Ask first.' });
+    expect(changesOf(read, { ...read, reminder: '' })).toEqual({ reminder: '' });
     expect(changesOf(read, { ...read, level: 'edits' })).toEqual({ permissions: { level: 'edits' } });
     expect(changesOf({ ...read, level: 'edits' }, read)).toEqual({ permissions: { level: 'ask' } });
     expect(permissionsOf({ level: 'all' })).toEqual({ level: 'all' });
@@ -56,6 +58,7 @@ describe('what the screens check and say', () => {
     expect(directedByProblem(['Planner!'])).toMatch(/isn't an agent's label/);
     expect(wakeOnProblem(Array.from({ length: 21 }, (_, i) => `c${i}`))).toMatch(/at most 20 channels/);
     expect(draftProblem({ ...read, instructions: 'a'.repeat(16_001) })).toBe('Instructions are at most 16,000 characters.');
+    expect(draftProblem({ ...read, reminder: 'a'.repeat(601) })).toBe('A reminder is at most 600 characters.');
     expect(draftProblem(read)).toBeUndefined();
   });
 

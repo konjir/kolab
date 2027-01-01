@@ -65,6 +65,7 @@ function partsOf(c: Content | undefined): [string, string][] {
   return [
     [SETTINGS.purpose.name, c.purpose],
     [SETTINGS.instructions.name, c.instructions],
+    [SETTINGS.reminder.name, c.reminder ?? ''],
     [SETTINGS.schedules.name, (c.schedules ?? []).map((s) => `${s.name}: ${whenSaid(s)}: ${s.words}`).join('\n')],
     [SETTINGS.act_for.name, [ACT_FOR_CHOICES.find((x) => x.value === actForShown(c.act_for))?.label ?? '', ...c.directed_by.map((n) => `My agent ${n}`)].join('\n')],
     [SETTINGS.permissions.name, LEVEL_CHOICES.find((x) => x.value === (c.permissions?.level ?? 'ask'))?.label ?? ''],

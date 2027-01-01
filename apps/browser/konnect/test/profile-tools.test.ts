@@ -8,7 +8,7 @@ import { formOf, scheduleProblem } from '#lib/config/schedules.ts';
 import { copyOf, freeName, STARTING_POINTS } from '#lib/config/starting-points.ts';
 
 const PROFILE: AgentProfile = {
-  name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.\nBe brief.', act_for: 'team', directed_by: ['kj'], wake_on: ['general'], permissions: { level: 'edits' },
+  name: 'reviewer', purpose: 'Reviews', instructions: 'Be kind.\nBe brief.', reminder: 'Never push.', act_for: 'team', directed_by: ['kj'], wake_on: ['general'], permissions: { level: 'edits' },
   schedules: [{ name: 'morning', cron: '0 9 * * 1-5', tz: 'UTC', words: 'Look.', last_run: '2026-12-09T10:00:00Z' }],
   mcp: [{ name: 'files', command: 'npx', env: { ROOT: '${HOME}' }, unasked: false }, { name: 'github', url: 'https://x.example/mcp', headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' }, unasked: true }],
   models: { claude: 'opus' }, version: 2, updated_by: 'ann', updated_at: '2026-12-09T10:00:00Z',

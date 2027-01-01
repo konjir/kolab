@@ -44,7 +44,7 @@ export interface Args {
   /** --profile: agent add, agent run (the profile the agent runs with), and memory (whose memory). */
   profile?: string;
   /** profile set: --purpose, --instructions or --instructions-file (- for standard input), --clear once for each setting. */
-  purpose?: string; instructions?: string; instructionsFile?: string; clear?: string[];
+  purpose?: string; reminder?: string; instructions?: string; instructionsFile?: string; clear?: string[];
   /** --here: instructions, profile and memory, in your layer for the team the command uses, not the base. */
   here?: boolean;
   /** profile schedule set: --cron (with --tz) or --every (with --while-idle), and --words. */
@@ -57,6 +57,8 @@ export interface Args {
   from?: string;
   /** --background, --count: agent run. */
   background: boolean; count?: number;
+  /** --trust-folder, with --background: Codex may trust this folder, said beforehand where nobody is there to be asked. */
+  trustFolder?: boolean;
   /** --yes: team delete, which can't be undone. */
   yes: boolean;
   /** artifact publish: --to, --title, --kind, --language, --edit; publish and update: -m (--message). */
@@ -81,7 +83,7 @@ export function duration(given: string, option = '--wait'): number {
 }
 
 /** konnect's own options, as written. */
-const OPTIONS = new Set(['--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--header', '--command', '--arg', '--env', '--unasked', '--model', '--from', '--background', '--count', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
+const OPTIONS = new Set(['--reminder', '--trust-folder', '--json', '--help', '-h', '--version', '-V', '--team', '--agent', '--url', '--limit', '-n', '--in', '--kinds', '--wait', '--for', '--wake-on', '--directed-by', '--act-for', '--permissions', '--profile', '--here', '--purpose', '--instructions', '--instructions-file', '--allow', '--clear', '--cron', '--tz', '--every', '--while-idle', '--words', '--system-prompt', '--header', '--command', '--arg', '--env', '--unasked', '--model', '--from', '--background', '--count', '--yes', '--forget', '--to', '--title', '--kind', '--language', '--edit', '--message', '-m', '--output', '-o', '--made-by', '--label', '--history', '--list', '--no-start', '--withdraw', '--listen', '--reply']);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { words: [], json: false, help: false, version: false, wakeOn: [], background: false, yes: false, forget: false };
@@ -162,7 +164,7 @@ export function parseArgs(argv: string[]): Args {
     }
     if (w === '--profile') { a.profile = value(i, 'a profile\'s name'); i++; continue; }
     if (w === '--allow') throw new UsageError('--allow is gone: a profile\'s level is ask, edits or all, set with konnect profile set <name> --permissions <level>');
-    if (w === '--clear') { (a.clear ??= []).push(value(i, 'what to clear: purpose, instructions, act-for, directed-by, wake-on or permissions')); i++; continue; }
+    if (w === '--clear') { (a.clear ??= []).push(value(i, 'what to clear: purpose, instructions, reminder, act-for, directed-by, wake-on or permissions')); i++; continue; }
     if (w === '--cron') { a.cron = value(i, 'a cron line of five fields, quoted, such as \'0 9 * * 1-5\''); i++; continue; }
     if (w === '--tz') { a.tz = value(i, 'a time zone, such as Europe/Berlin'); i++; continue; }
     if (w === '--every') { a.every = value(i, 'how often, such as 30m, 2h or 1d'); i++; continue; }
@@ -174,10 +176,10 @@ export function parseArgs(argv: string[]): Args {
       a.scheduleWords = argv[i + 1]; i++; continue;
     }
     if (w === '--instructions-file') { if (argv[i + 1] === undefined) throw new UsageError('--instructions-file needs a file, or - for standard input'); a.instructionsFile = argv[i + 1]; i++; continue; }
-    if (w === '--purpose' || w === '--instructions') {
+    if (w === '--purpose' || w === '--instructions' || w === '--reminder') {
       // A person's own words: they may start with dashes.
       if (argv[i + 1] === undefined) throw new UsageError(`${w} needs the words`);
-      if (w === '--purpose') a.purpose = argv[i + 1]; else a.instructions = argv[i + 1];
+      if (w === '--purpose') a.purpose = argv[i + 1]; else if (w === '--reminder') a.reminder = argv[i + 1]; else a.instructions = argv[i + 1];
       i++; continue;
     }
     if (w === '--system-prompt') {
@@ -186,6 +188,7 @@ export function parseArgs(argv: string[]): Args {
       a.systemPrompt = argv[i + 1]; i++; continue;
     }
     if (w === '--background') { a.background = true; continue; }
+    if (w === '--trust-folder') { a.trustFolder = true; continue; }
     if (w === '--count') {
       const n = Number(value(i, 'how many agents'));
       if (!Number.isInteger(n) || n < 1 || n > 10) throw new UsageError('--count is a whole number from 1 to 10');

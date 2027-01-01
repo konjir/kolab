@@ -20,6 +20,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { logout } from '@konjir/login';
 import { levelFor, levelLines, type Runs } from './levels.js';
 import type { Level } from './args.js';
@@ -27,6 +28,7 @@ import { checkMcpServer, type ProfileMcp } from './mcp-check.js';
 import { HARNESSES, INSTALL, checkLabel, codexStartsBare, dropOldEntry, entryEnv, keepKonnect, konnectCommand, levelArgs, serverName, serversFor, setUpAgents, shellLine, startTool, toolCommand, writeInstructions, type ProfileStart, type Tool } from './agents.js';
 import { NotYet, Refused, TeamClient } from './client.js';
 import { PROFILE, ProfileGone, configFile, configFor, keepConfig, versionsRead, type AgentConfig, type Profile } from './config.js';
+import { codexSettings, codexWouldAsk } from './codex-trust.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { harnessFile } from './cmd-harness.js';
@@ -417,6 +419,53 @@ async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   return { session, ...(dropped ? { dropped } : {}), runs };
 }
 
+/** The folder Codex works in: the one this runs in, unless the person named another to Codex (-C, --cd). */
+function codexDir(extra: string[], cwd: string): string {
+  const end = extra.indexOf('--');
+  const flags = end < 0 ? extra : extra.slice(0, end);
+  let dir: string | undefined;
+  flags.forEach((w, i) => {
+    if (w === '-C' || w === '--cd') dir = flags[i + 1];
+    else if (w.startsWith('--cd=')) dir = w.slice('--cd='.length);
+  });
+  return dir ? resolve(cwd, dir) : cwd;
+}
+
+/**
+ * Before Codex is started in the background: whether it would stop at asking if its folder is
+ * trusted, where nobody is there to answer. The person is asked here in its place, once for a
+ * folder, and Codex keeps the answer; --trust-folder is the answer given beforehand. Without one
+ * nothing is started. False when Codex couldn't be asked, so it may still stop there.
+ */
+async function codexFolder(ctx: Ctx, extra: string[], name: string): Promise<boolean> {
+  const dir = codexDir(extra, ctx.cwd);
+  const settings = (ctx.io.codexSettings ?? ((d: string) => codexSettings(ctx.env, d)))(dir);
+  const folder = await codexWouldAsk(dir, settings, exec(ctx));
+  if (folder === undefined) return false;
+  if (folder === null) return true;
+  const shown = printable(folder);
+  if (!ctx.args.trustFolder) {
+    const unasked = `Codex asks whether you trust ${shown} before it does anything there, and in the background nobody is there to answer, so nothing was started. Run this again in a terminal to answer here, or add --trust-folder if you trust it`;
+    let answer: string;
+    const question = [
+      `Codex hasn't been told whether you trust ${shown}, and in the background nobody is there to be asked.`,
+      `If you do, Codex may read, edit and run what is there as far as ${name}'s permissions allow, and the folder's own Codex settings can run programs. Codex keeps the answer.`,
+      'Trust this folder? Type yes, or anything else to start nothing: ',
+    ].join('\n');
+    if (ctx.io.answer) answer = await ctx.io.answer(question);
+    else {
+      if (!process.stdin.isTTY) throw new UsageError(unasked);
+      const rl = createInterface({ input: process.stdin, output: process.stderr });
+      try { answer = await rl.question(question); } finally { rl.close(); }
+    }
+    if (!/^y(es)?$/i.test(answer.trim())) throw new Refused(`${shown} isn't trusted, so nothing was started`);
+  }
+  try { await settings.trust(folder); } catch (e) {
+    throw new Error(`Codex didn't keep that you trust ${shown} (${(e as Error)?.message ?? e}), so nothing was started. Run codex there once in a terminal and answer its question, then run this again.`);
+  }
+  return true;
+}
+
 /**
  * OpenCode's major version on this machine, from `opencode --version`, which starts nothing (2.x
  * prints `opencode v2.6.3`). Undefined when it prints none, which is read as 1: today's way.
@@ -491,6 +540,8 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
     // --count: several agents at once, <name>-1 to <name>-<count>, each in the background; one page allows them all.
     const count = ctx.args.count;
     if (count !== undefined && !ctx.args.background) throw new UsageError('konnect agent run --count starts several harnesses, which one terminal can\'t hold: add --background');
+    if (ctx.args.trustFolder && tool !== 'codex') throw new UsageError(`--trust-folder answers Codex's question alone: ${tool} isn't asked through konnect`);
+    if (ctx.args.trustFolder && !ctx.args.background) throw new UsageError('--trust-folder goes with --background: in a terminal, Codex asks you itself');
     let givens = [given];
     if (count !== undefined) {
       try { givens = Array.from({ length: count }, (_, i) => ({ ...given, name: checkLabel(`${given.name}-${i + 1}`) })); } catch (e) { throw new UsageError(String((e as Error)?.message ?? e)); }
@@ -507,6 +558,8 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
         if (await sessionOf(ctx, kind, team, g.name)) throw new Refused(`your agent ${g.name} is running in the background here already: look in with konnect agent attach ${g.name}, or stop it with konnect agent stop ${g.name}`);
       }
     }
+    // Before an agent is added or a browser opened: an answer of no leaves everything as it was.
+    const answered = kind && tool === 'codex' ? await codexFolder(ctx, extra, given.name) : true;
     const r = await ready(ctx, team, givens, `agent run${ctx.args.background ? ' --background' : ''}${count !== undefined ? ` --count ${count}` : ''} ${given.name} ${tool}`);
     const kept = await keepProfile(ctx, team, r.agents.map((a) => a.name));
     const said: string[] = [];
@@ -609,6 +662,7 @@ export async function agent(ctx: Ctx, verb: string | undefined, rest: string[]) 
       `  konnect agent attach ${first}     look in on it; ${leave} leaves it running`,
       `  konnect agent stop ${first}       end it`,
       ...(tool === 'claude' ? ['The first time in a folder, Claude Code asks whether to trust it: attach once and answer.'] : []),
+      ...(answered ? [] : ['konnect couldn\'t ask Codex whether this folder is trusted. The first time in a folder, Codex asks: attach once and answer.']),
     ].join('\n'));
     return;
   }

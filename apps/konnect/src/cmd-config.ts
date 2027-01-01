@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import { checkLabel, listenList } from './agents.js';
 import { Refused, type TeamClient } from './client.js';
 import { MAX_INSTRUCTIONS, NOTE, PROFILE, worded, writer, type ConfigVersion, type Profile, type ProfileChanges } from './config.js';
+import { MAX_REMINDER } from './reminder.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { helpFor } from './help.js';
@@ -33,7 +34,7 @@ import { HARNESSES, HARNESS_NAMES, MAX_PROFILE_MCP, McpProblem, checkMcpServer, 
 import { MAX_SCHEDULES, cronLine, dueAt, localZone, scheduleFault, schedulesOf, timeSays, unrunnable, writable, type ProfileSchedule } from './schedule.js';
 
 /** What `--clear` takes, and the field of a profile each clears. */
-const CLEARS = ['purpose', 'instructions', 'act-for', 'directed-by', 'wake-on', 'permissions'] as const;
+const CLEARS = ['purpose', 'instructions', 'reminder', 'act-for', 'directed-by', 'wake-on', 'permissions'] as const;
 
 const profileName = (given: string | undefined, usage: string): string => {
   if (given === undefined) throw new UsageError(usage);
@@ -223,6 +224,7 @@ const workFrom = (p: Pick<Profile, 'act_for' | 'directed_by'>): string => (p.act
 /** A profile's settings, by the names konnect's app gives them (SETTINGS, its agent-config.ts). */
 const settings = (p: Omit<Profile, 'instructions'>): string[] => [
     `  purpose           ${p.purpose.trim() ? printable(p.purpose) : '(none)'}`,
+    ...(p.reminder?.trim() ? p.reminder.trim().split('\n').map((l, i) => `  ${i ? '        ' : 'reminder'}          ${printable(l)}`) : []),
     `  takes work from   ${workFrom(p)}`,
     `  permissions       ${p.permissions ? printable(String(p.permissions.level)) : 'ask (none set)'}`,
     `  woken by          ${['mentions', 'direct messages', ...p.wake_on.map((c) => `#${printable(c)}`)].join(', ')}`,
@@ -263,6 +265,7 @@ function changesOf(ctx: Ctx, text: string | undefined): ProfileChanges {
   const both = (cleared: string, given: boolean, option: string) => { if (clear.has(cleared) && given) throw new UsageError(`--clear ${cleared} and ${option} can't both be given`); };
   both('purpose', a.purpose !== undefined, '--purpose');
   both('instructions', text !== undefined, '--instructions');
+  both('reminder', a.reminder !== undefined, '--reminder');
   both('act-for', a.actFor !== undefined, '--act-for');
   both('directed-by', a.directedBy !== undefined, '--directed-by');
   both('wake-on', a.wakeOn.length > 0, '--wake-on');
@@ -271,9 +274,11 @@ function changesOf(ctx: Ctx, text: string | undefined): ProfileChanges {
   try { wake = a.wakeOn.length ? listenList(a.wakeOn.join(',')) : undefined; } catch { throw new UsageError('--wake-on names a channel, such as --wake-on deploys'); }
   const leads = a.directedBy?.map((w) => { try { return checkLabel(w); } catch { throw new UsageError(`--directed-by names an agent of yours by its name alone, such as lead (${printable(w)} isn't one)`); } });
   if (text !== undefined) tooLong(text, 'a profile\'s instructions');
+  if (a.reminder !== undefined && [...a.reminder.trim()].length > MAX_REMINDER) throw new UsageError(`a profile's reminder is at most ${MAX_REMINDER} characters (this is ${[...a.reminder.trim()].length}): its agent reads it at every wake, so keep to the rules that matter most`);
   return {
     ...(clear.has('purpose') ? { purpose: '' } : a.purpose !== undefined ? { purpose: a.purpose.trim() } : {}),
     ...(clear.has('instructions') ? { instructions: '' } : text !== undefined ? { instructions: text } : {}),
+    ...(clear.has('reminder') ? { reminder: '' } : a.reminder !== undefined ? { reminder: a.reminder.trim() } : {}),
     ...(clear.has('act-for') ? { act_for: null } : a.actFor !== undefined ? { act_for: a.actFor } : {}),
     ...(clear.has('directed-by') ? { directed_by: [] } : leads ? { directed_by: [...new Set(leads)] } : {}),
     ...(clear.has('wake-on') ? { wake_on: [] } : wake ? { wake_on: wake } : {}),
@@ -489,9 +494,10 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
     if (a.instructionsFile === '-') text = await (ctx.io.stdin ?? readStdin)();
     else if (a.instructionsFile !== undefined) { try { text = readFileSync(a.instructionsFile, 'utf8'); } catch { throw new UsageError(`konnect couldn't read the --instructions-file ${printable(a.instructionsFile)}`); } }
     const changes = changesOf(ctx, text?.replace(/\s+$/, ''));
-    if (!Object.keys(changes).length && !models) throw new UsageError(`konnect profile set ${name}: say what to set: --purpose, --instructions (or --instructions-file), --act-for, --directed-by, --wake-on, --permissions, --model, or --clear <setting>`);
+    if (!Object.keys(changes).length && !models) throw new UsageError(`konnect profile set ${name}: say what to set: --purpose, --instructions (or --instructions-file), --reminder, --act-for, --directed-by, --wake-on, --permissions, --model, or --clear <setting>`);
     const r = await withClient(ctx, async (c) => {
       const there = (await c.agentConfig(name)).profile;
+      if (changes.reminder !== undefined && there && there.reminder === undefined) throw new Refused('konnect\'s service keeps no reminders yet: it is older than this konnect');
       if (models && there && there.models === undefined) throw new Refused('konnect\'s service keeps no models yet: it is older than this konnect');
       return { ...await c.setProfile(name, { ...changes, ...(models ? { models: withModels(there?.models, models) } : {}) }, there?.version), made: !there, team: c.team };
     });
@@ -546,7 +552,7 @@ export async function profile(ctx: Ctx, verb: string | undefined, rest: string[]
       if (one === undefined) return versions.map((v) => versionLine(v, owner)).join('\n');
       const v = versions[0];
       const held = (v.content ?? {}) as Partial<Profile>;
-      return [versionLine(v, owner).trimStart(), ...(v.removed ? [] : [...settings({ name, purpose: held.purpose ?? '', act_for: held.act_for ?? null, directed_by: held.directed_by ?? [], wake_on: held.wake_on ?? [], permissions: held.permissions ?? null, version: v.version, updated_by: v.written_by, updated_at: v.written_at }), '', held.instructions?.trim() ? printable(held.instructions) : '(no instructions)'])].join('\n');
+      return [versionLine(v, owner).trimStart(), ...(v.removed ? [] : [...settings({ name, purpose: held.purpose ?? '', reminder: held.reminder ?? '', act_for: held.act_for ?? null, directed_by: held.directed_by ?? [], wake_on: held.wake_on ?? [], permissions: held.permissions ?? null, version: v.version, updated_by: v.written_by, updated_at: v.written_at }), '', held.instructions?.trim() ? printable(held.instructions) : '(no instructions)'])].join('\n');
     });
     return;
   }

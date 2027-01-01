@@ -49,6 +49,18 @@ const age = (konnect: TestKonnect, owner: string, interval: string) => konnect.d
    update agent_profile set updated_at = updated_at - interval '${interval}' where owner = '${owner}';
    update agent_note set updated_at = updated_at - interval '${interval}' where owner = '${owner}';`);
 
+test('a profile\'s reminder: written by the person or their agent, trimmed, kept in versions and copied, at most its length, and never on the person\'s own instructions', async () => {
+  const { konnect, ann, annAgent } = await hub();
+  expect((await konnect.setProfile(ann, 'r', { reminder: ' Never push.\n' })).profile).toMatchObject({ reminder: 'Never push.', instructions: '', version: 1 });
+  expect((await konnect.setProfile(annAgent, 'r', { reminder: 'x'.repeat(600) }, 1)).profile.version).toBe(2);
+  await expect(konnect.setProfile(ann, 'r', { reminder: 'x'.repeat(601) }, 2)).rejects.toThrow('a profile\'s reminder is at most 600 characters (this is 601)');
+  await expect(konnect.setProfile(ann, '', { reminder: 'x' })).rejects.toThrow(/your own instructions are words alone/);
+  // Another field's write leaves it, and putting a version back brings back what that version held.
+  expect((await konnect.setProfile(ann, 'r', { purpose: 'p' }, 2)).profile.reminder).toHaveLength(600);
+  expect((await konnect.revertConfig(ann, { profile: 'r', version: 1 })).profile).toMatchObject({ reminder: 'Never push.', purpose: '', version: 4 });
+  expect((await konnect.readAgentConfig(annAgent, 'r')).profile).toMatchObject({ reminder: 'Never push.' });
+});
+
 test('a person writes their own instructions and a profile, and they and their agents read them; nothing is there before', async () => {
   const { konnect, ann, annAgent } = await hub();
   expect(await konnect.readAgentConfig(ann)).toStrictEqual(NOTHING('ann'));
@@ -56,12 +68,12 @@ test('a person writes their own instructions and a profile, and they and their a
   expect(await konnect.listProfiles(ann)).toStrictEqual({ profiles: [] });
 
   const own = await konnect.setProfile(ann, '', { instructions: 'Be brief.' });
-  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {}, version: 1, updated_by: 'ann', updated_at: AT } });
+  expect(own).toStrictEqual({ changed: true, profile: { name: '', purpose: '', instructions: 'Be brief.', reminder: '', act_for: null, directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {}, version: 1, updated_by: 'ann', updated_at: AT } });
   const made = await konnect.setProfile(ann, 'researcher', {
     purpose: '  Reads papers  ', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex', 'codex'], wake_on: ['papers'], permissions: { level: 'edits' },
   });
   const researcher = {
-    name: 'researcher', purpose: 'Reads papers', instructions: 'Cite what you read.', act_for: 'me', directed_by: ['codex'], wake_on: ['papers'],
+    name: 'researcher', purpose: 'Reads papers', instructions: 'Cite what you read.', reminder: '', act_for: 'me', directed_by: ['codex'], wake_on: ['papers'],
     permissions: { level: 'edits' }, schedules: [], mcp: [], models: {}, version: 1, updated_by: 'ann', updated_at: AT,
   };
   expect(made).toStrictEqual({ changed: true, profile: researcher });
@@ -210,7 +222,7 @@ test('every write is a version with who made it; the person reads the history, a
   // One version, with what it held.
   expect(await konnect.listConfigVersions(annAgent, { profile: 'researcher', version: 1 })).toStrictEqual({ versions: [
     { kind: 'profile', profile: 'researcher', version: 1, written_by: 'ann', by_agent: false, written_at: AT,
-      content: { purpose: '', instructions: 'One.', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {} } },
+      content: { purpose: '', instructions: 'One.', reminder: '', act_for: 'me', directed_by: [], wake_on: [], permissions: null, schedules: [], mcp: [], models: {} } },
   ] });
   expect(await rejection(konnect.listConfigVersions(ann, { profile: 'researcher', version: 9 }))).toMatch(/TenancyError: profile researcher has no version 9 kept/);
   expect(await rejection(konnect.listConfigVersions(ann, { version: 1 }))).toMatch(/LimitError: a version is of a profile or a note: name which/);
@@ -296,7 +308,7 @@ test('each thing is held to its limits, and refused by name past them', async ()
   for (const permissions of [{ level: 'root' }, { level: 'tools', allow: ['Bash'] }, { level: 'all', allow: ['Bash'] }, { level: 'tools' }, 'all', ['ask']]) {
     await no(konnect.setProfile(ann, 'p', { permissions } as never), /LimitError: the levels are ask, edits and all: permissions is \{ level \}, one of them, or null/);
   }
-  await no(konnect.setProfile(ann, 'p', { model: 'x' } as never), /a profile has no model: it has purpose, instructions, act_for, directed_by, wake_on, permissions, schedules, mcp and models/);
+  await no(konnect.setProfile(ann, 'p', { model: 'x' } as never), /a profile has no model: it has purpose, instructions, reminder, act_for, directed_by, wake_on, permissions, schedules, mcp and models/);
   await no(konnect.setProfile(ann, 'p', 'words' as never), /name what to change/);
   await no(konnect.setProfile(ann, 'p', { instructions: 'x' }, 1.5), /version is the whole number the read gave/);
   // Their own instructions are words alone.

@@ -86,7 +86,7 @@ test('shell completion: konnect completion prints what to load, and konnect _com
   expect(await next('profile', 'schedule', 'set', 'x', 'morning-ci', '--')).toStrictEqual(['--cron', '--tz', '--every', '--while-idle', '--words', '--team', '--agent', '--json', '--help']);
   expect(await next('memory', '-')).toStrictEqual(['--profile', '--team', '--agent', '--json', '--help']);
   expect(await next('profile', 'set', 'x', '--permissions', '')).toStrictEqual(['ask', 'edits', 'all']);
-  expect(await next('agent', 'run', '-')).toStrictEqual(['--profile', '--background', '--count', '--team', '--agent', '--json', '--help']);
+  expect(await next('agent', 'run', '-')).toStrictEqual(['--profile', '--background', '--count', '--trust-folder', '--team', '--agent', '--json', '--help']);
   expect(await next('profile', 'set', 'x', '--clear', 'p')).toStrictEqual(['purpose', 'permissions']);
   await ann.run(['profile', 'set', 'researcher', '--purpose', 'Reads papers']);
   expect(await next('agent', 'run', '--profile', '')).toStrictEqual(['researcher']);

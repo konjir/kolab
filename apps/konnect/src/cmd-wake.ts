@@ -26,7 +26,8 @@ import { StoredLogin } from '@konjir/login';
 import { KonnectBridge } from '@konjir/channel-bridge/bridge';
 import { listenList } from './agents.js';
 import { CLIENT_NAME, Refused, SignInError, type TeamClient } from './client.js';
-import { PROFILE, configFile, lookNow, saidChange, sameBody, type AgentConfig } from './config.js';
+import { PROFILE, configFile, lookNow, readKept, saidChange, sameBody, type AgentConfig } from './config.js';
+import { withReminder } from './reminder.js';
 import { ScheduleTimer, schedFile } from './schedule.js';
 import type { Ctx } from './context.js';
 import { UsageError, Woke } from './errors.js';
@@ -127,9 +128,12 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
   // Its profile's schedules, as they are at each look, whether or not anything else changed.
   const timer = new ScheduleTimer(schedFile(file), ctx.io.now);
   timer.idleFrom((ctx.io.now ?? Date.now)());
+  // The profile whose reminder goes with whatever wakes the agent: as the service holds it at the last look, or as it was kept.
+  const held = readKept(keptFile);
+  let runsWith = (held?.latest ?? held?.config)?.profile;
   const changed = async (client: TeamClient): Promise<{ notice: string; now: AgentConfig } | undefined> => {
     const looked = await lookNow(client, label, named, keptFile);
-    if (looked) timer.set(looked.now.profile, looked.now.owner);
+    if (looked) { timer.set(looked.now.profile, looked.now.owner); runsWith = looked.now.profile; }
     return looked?.notice ? { notice: looked.notice, now: looked.now } : undefined;
   };
   let change: { notice: string; now: AgentConfig } | undefined;
@@ -236,5 +240,5 @@ export async function wake(ctx: Ctx, rest: string[]): Promise<void> {
     ]);
     clearTimeout(gave);
   }
-  throw new Woke(notice);
+  throw new Woke(withReminder(notice, runsWith, owner));
 }
