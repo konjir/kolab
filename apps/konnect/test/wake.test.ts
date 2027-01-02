@@ -34,7 +34,7 @@ test('the wake notice says that messages wait and where, with the konnect_receiv
   expect(m.content).toBe([
     'New for you in team hub: a direct message from @bo; a message in #general (mentioning you).',
     'Also unread: 1 more direct message, 2 in #general, 1 in #deploys.',
-    'Receive them now with konnect_receive, or konnect_receive from="#general", and answer with konnect_send (reply_to the message\'s id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.',
+    'Receive them now with konnect_receive, or konnect_receive from="#general", and answer with konnect_send (reply_to the message\'s id); one that only acknowledges what you sent needs no answer. Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.',
   ].join('\n'));
   expect(m.content).not.toMatch(/SECRET|ping|look|chatter|green/);
   // Nothing new: no event.
@@ -45,11 +45,11 @@ test('the wake notice says that messages wait and where, with the konnect_receiv
     actor: 'ann-helper', team: 'hub', queries: [],
     channels: [{ channel: 'deploys', unread: 2, items: [{ id: 'd1', channel: 'deploys', from: 'bo', message: 'one SECRET' }, { id: 'd2', channel: 'deploys', from: 'cy', message: 'two SECRET' }] }],
   }, new Set(['deploys']))!;
-  expect(listened.content).toBe('New for you in team hub: 2 messages in #deploys.\nReceive them now with konnect_receive from="#deploys", and answer with konnect_send (reply_to the message\'s id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
+  expect(listened.content).toBe('New for you in team hub: 2 messages in #deploys.\nReceive them now with konnect_receive from="#deploys", and answer with konnect_send (reply_to the message\'s id); one that only acknowledges what you sent needs no answer. Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
   expect(listened.meta).toStrictEqual({ kind: 'konnect', team: 'hub', channel: '2' });
   // One direct message: "it".
   const one = describeWake(undefined, { actor: 'ann-helper', team: 'hub', queries: [], messages: { unread: 1, waking: 1, items: [{ id: 'm9', from: 'bo', message: 'hi SECRET' }] } }, new Set())!;
-  expect(one.content).toBe('New for you in team hub: a direct message from @bo.\nReceive it now with konnect_receive, and answer with konnect_send (reply_to the message\'s id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
+  expect(one.content).toBe('New for you in team hub: a direct message from @bo.\nReceive it now with konnect_receive, and answer with konnect_send (reply_to the message\'s id); one that only acknowledges what you sent needs no answer. Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
 });
 
 test('konnect mcp wakes its agent: a mention once, a listened channel, a direct message, after the stream drops too; not a plain channel message, nor one past the loop cap', async () => {
@@ -80,7 +80,7 @@ test('konnect mcp wakes its agent: a mention once, a listened channel, a direct 
     // One that mentions it: one turn, once.
     await konnect.sendChannelMessage(bo, 'general', 'can you check the importer?', { mentions: ['ann/helper'] });
     await until('the mention to wake it', () => events.length === 1);
-    expect(events[0].content).toBe('New for you in team hub: a message in #general (mentioning you).\nAlso unread: 1 in #general.\nReceive it now with konnect_receive from="#general", and answer with konnect_send (reply_to the message\'s id). Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
+    expect(events[0].content).toBe('New for you in team hub: a message in #general (mentioning you).\nAlso unread: 1 in #general.\nReceive it now with konnect_receive from="#general", and answer with konnect_send (reply_to the message\'s id); one that only acknowledges what you sent needs no answer. Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.');
     expect(events[0].content).not.toContain('importer');
     await quiet();
     expect(events).toHaveLength(1);
