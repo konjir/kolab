@@ -37,7 +37,7 @@ export interface IO {
   self?: () => { command: string; args: string[]; keep?: { from: string; to: string } };
   /** Waits between looks for a message (`--wait`); by default a timer. */
   pause?: (ms: number) => Promise<void>;
-  /** Whether a person is at a terminal, so a browser may be opened; by default, whether one is. */
+  /** Whether a person is at a terminal, so a browser may be opened or a question asked (Codex's, of a folder's trust); by default, whether one is. */
   terminal?: boolean;
   /** The system this machine runs, for what an earlier `konnect host` left on it; by default this process's. */
   platform?: string;
