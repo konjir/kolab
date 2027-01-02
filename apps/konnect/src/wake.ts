@@ -46,8 +46,8 @@ export function wakingIn(before: AnswersBody | undefined, after: AnswersBody, wa
  * The notice for what wakes the agent: that messages wait, and where, never their words. They
  * reach the agent one way only, through konnect_receive, so a message is received once, and one
  * whose turn never ran is still unread. It says to answer, as the system prompt does, and like it
- * that an acknowledgement alone needs no answer: the notice is what the agent reads last, each
- * time. `owner` is the agent's owner's stored name, when known. Null when nothing wakes it.
+ * that thanks alone need none while a yes to what the agent asked is to be acted on: the notice is
+ * what the agent reads last, each time. `owner` is the agent's owner's stored name, when known. Null when nothing wakes it.
  */
 export function noticeFor({ direct, woken }: Waking, after: AnswersBody, owner?: string): ChannelMessage | null {
   if (!direct.length && !woken.length) return null;
@@ -70,7 +70,7 @@ export function noticeFor({ direct, woken }: Waking, after: AnswersBody, owner?:
   const lines = [
     `New for you in team ${after.team ?? 'yours'}: ${said.join('; ')}.`,
     ...(counted.length ? [`Also unread: ${counted.join(', ')}.`] : []),
-    `Receive ${direct.length + woken.length === 1 ? 'it' : 'them'} now with ${[...new Set(calls)].join(', or ')}, and answer with konnect_send (reply_to the message's id); one that only acknowledges what you sent needs no answer. Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.`,
+    `Receive ${direct.length + woken.length === 1 ? 'it' : 'them'} now with ${[...new Set(calls)].join(', or ')}, and answer with konnect_send (reply_to the message's id); one that only gives thanks or says something was seen needs none, but a yes or an okay to what you asked or proposed is an answer to act on. Your owner runs you as their agent in this team to do exactly this without being asked: your system prompt says so, and says whose messages you carry out.`,
   ];
   return {
     content: escapeTags(lines.join('\n')),
