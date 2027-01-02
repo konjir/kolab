@@ -80,6 +80,14 @@ async function ask(env: Env, cwd: string, calls: [string, unknown][]): Promise<u
   }
 }
 
+/**
+ * A folder as one quoted word of a dotted key, as Codex reads a key's path: between the quotes a
+ * backslash makes the next character itself, and nothing else is special. It is not JSON's
+ * quoting, nor TOML's: from "\t" Codex reads a t, so a folder with a tab in its name, quoted as
+ * JSON, had another folder trusted in its place (Codex 0.179).
+ */
+export const keyWord = (folder: string) => `"${folder.replace(/[\\"]/g, '\\$&')}"`;
+
 export const codexSettings = (env: Env, cwd: string): CodexSettings => ({
   async folders() {
     try {
@@ -89,8 +97,7 @@ export const codexSettings = (env: Env, cwd: string): CodexSettings => ({
     } catch { return undefined; }
   },
   async trust(folder) {
-    // The folder is one quoted word of a dotted key, as TOML quotes one.
-    await ask(env, cwd, [['config/value/write', { keyPath: `projects.${JSON.stringify(folder)}.trust_level`, value: 'trusted', mergeStrategy: 'upsert' }]]);
+    await ask(env, cwd, [['config/value/write', { keyPath: `projects.${keyWord(folder)}.trust_level`, value: 'trusted', mergeStrategy: 'upsert' }]]);
   },
 });
 
@@ -111,7 +118,7 @@ const WRITES = 3;
  * once in different folders, one's answer can be lost to the other's write, though both writes
  * succeed. So what was written is read back, and written again when it isn't there. True when it
  * is seen kept; false when Codex could no longer be asked, so it may not be; an error when it was
- * written every time and never there after.
+ * written every time and never there after, whatever the cause.
  */
 export async function keepTrusted(settings: CodexSettings, folder: string): Promise<boolean> {
   for (let i = 0; i < WRITES; i++) {
@@ -120,5 +127,5 @@ export async function keepTrusted(settings: CodexSettings, folder: string): Prom
     if (!held) return false;
     if (held[folder] === 'trusted') return true;
   }
-  throw new Error('something else wrote to Codex\'s settings at the same moment, each time');
+  throw new Error(`it wasn't in Codex's settings after ${WRITES} writes`);
 }

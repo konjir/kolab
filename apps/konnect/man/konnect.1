@@ -657,7 +657,8 @@ New ones are all allowed on one page of the browser.
 With \fB\-\-background\fR, for \fBcodex\fR: you trust this folder.
 Codex asks that the first time it is started in one, whatever the level, and in the background nobody is there to answer.
 So konnect asks you before it starts anything, or refuses when there is no terminal; this is the answer given beforehand.
-In a git repository the answer is for all of it, as Codex's own is: every folder in the repository, and its worktrees.
+In a git repository the answer is for the repository, as Codex's own is: the folders in it, and its worktrees when the repository itself is there.
+A repository inside it, a submodule say, is asked about on its own.
 The folder is the one Codex is to work in, so the one its \fB\-C\fR names when you pass that.
 Codex keeps the answer, in its own settings, and konnect says which folder it now trusts.
 .PP

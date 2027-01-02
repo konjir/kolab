@@ -18,7 +18,8 @@
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { logout } from '@konjir/login';
@@ -419,18 +420,28 @@ async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   return { session, ...(dropped ? { dropped } : {}), runs };
 }
 
-/** The folder Codex works in: the one this runs in, unless the person named another to Codex (-C dir, -Cdir, -C=dir, --cd dir, --cd=dir). */
-function codexDir(extra: string[], cwd: string): string {
+/**
+ * The folder Codex works in: the one this runs in, unless the person named another to Codex
+ * (-C dir, -Cdir, -C=dir, --cd dir, --cd=dir). A ~ at its start is the person's home, as Codex
+ * reads it where the shell left it (-C~/there). Named twice, Codex starts nothing, so neither
+ * does konnect: no folder is trusted for a start that can't happen.
+ */
+function codexDir(extra: string[], cwd: string, env: Record<string, string | undefined>): string {
   const end = extra.indexOf('--');
   const flags = end < 0 ? extra : extra.slice(0, end);
-  let dir: string | undefined;
-  flags.forEach((w, i) => {
-    if (w === '-C' || w === '--cd') dir = flags[i + 1];
-    else if (w.startsWith('--cd=')) dir = w.slice('--cd='.length);
+  const dirs: (string | undefined)[] = [];
+  for (let i = 0; i < flags.length; i++) {
+    const w = flags[i];
+    if (w === '-C' || w === '--cd') dirs.push(flags[++i]);
+    else if (w.startsWith('--cd=')) dirs.push(w.slice('--cd='.length));
     // One word, as Codex takes a short option's value: -C/there, -C=/there. Its -c, for a setting, is another letter.
-    else if (w.startsWith('-C')) dir = w.slice(w[2] === '=' ? 3 : 2);
-  });
-  return dir ? resolve(cwd, dir) : cwd;
+    else if (w.startsWith('-C')) dirs.push(w.slice(w[2] === '=' ? 3 : 2));
+  }
+  if (dirs.length > 1) throw new UsageError('Codex takes the folder it works in (-C, --cd) once, and it is named more than once here: name one');
+  const dir = dirs[0];
+  if (!dir) return cwd;
+  const home = env.HOME || homedir();
+  return resolve(cwd, dir === '~' ? home : dir.startsWith('~/') ? join(home, dir.slice(2)) : dir);
 }
 
 /**
@@ -440,20 +451,22 @@ function codexDir(extra: string[], cwd: string): string {
  * nothing is started. False when Codex couldn't be asked, so it may still stop there.
  */
 async function codexFolder(ctx: Ctx, extra: string[], name: string): Promise<boolean> {
-  const dir = codexDir(extra, ctx.cwd);
+  const dir = codexDir(extra, ctx.cwd, ctx.env);
   const settings = (ctx.io.codexSettings ?? ((d: string) => codexSettings(ctx.env, d)))(dir);
   const folder = await codexWouldAsk(dir, settings, exec(ctx));
   if (folder === undefined) return false;
   if (folder === null) return true;
   const shown = printable(folder);
-  // A repository's own folder: the answer kept for it is the one Codex reads anywhere in it, and in its worktrees.
-  const repository = existsSync(join(folder, '.git'));
+  // A repository's own folder: the answer kept for it is the one Codex reads in its folders. In its worktrees too when
+  // the repository itself is here (.git is a folder): a worktree of one kept elsewhere, or a submodule, stands for itself alone.
+  const git = statSync(join(folder, '.git'), { throwIfNoEntry: false });
+  const covers = git ? `the folders in it${git.isDirectory() ? ', and its worktrees' : ''}` : undefined;
   if (!ctx.args.trustFolder) {
     const unasked = `Codex asks whether you trust ${shown} before it does anything there, and in the background nobody is there to answer, so nothing was started. Run this again in a terminal to answer here, or add --trust-folder if you trust it`;
     let answer: string;
     const question = [
       `Codex hasn't been told whether you trust ${shown}, and in the background nobody is there to be asked.`,
-      ...(repository ? ['It is a repository, so the answer is for all of it: every folder in it, and its worktrees.'] : []),
+      ...(covers ? [`It is a git repository, so the answer is for ${covers}. A repository inside it, a submodule say, is asked about on its own.`] : []),
       `If you do, Codex may read, edit and run what is there as far as ${name}'s permissions allow, and the folder's own Codex settings can run programs. Codex keeps the answer.`,
       'Trust this folder? Type yes, or anything else to start nothing: ',
     ].join('\n');
@@ -470,7 +483,9 @@ async function codexFolder(ctx: Ctx, extra: string[], name: string): Promise<boo
     throw new Error(`Codex didn't keep that you trust ${shown} (${(e as Error)?.message ?? e}), so nothing was started. Run codex there once in a terminal and answer its question, then run this again.`);
   }
   // Said whichever way the answer came: --trust-folder asks nothing, and what is trusted can be more than the folder this runs in.
-  if (kept) ctx.err(repository ? `Codex now trusts the repository ${shown}: every folder in it, and its worktrees. It keeps that in its own settings.` : `Codex now trusts ${shown}, and keeps that in its own settings.`);
+  if (kept) ctx.err(covers ? `Codex now trusts the repository ${shown}: ${covers}. It keeps that in its own settings.` : `Codex now trusts ${shown}, and keeps that in its own settings.`);
+  // Written, and Codex couldn't be asked after: said too, since its settings may hold it.
+  else ctx.err(`konnect had Codex keep that you trust ${shown}, and then couldn't ask it whether it did.`);
   return kept;
 }
 
