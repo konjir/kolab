@@ -111,7 +111,7 @@ command takes one kind of name, and the `#` or `@` may be left out. An artifact'
 | `--background` | `agent run`: keep the harness running apart from this terminal, in tmux or screen. |
 | `--yes` | `team delete`: delete the team. Without it, `team delete` only says what it would delete. |
 | `--count <n>` | `agent run --background`: start `<n>` agents at once, `<name>-1` to `<name>-<n>`, allowed together on one page of the browser. |
-| `--trust-folder` | `agent run --background`, for `codex`: you trust this folder. Codex asks that the first time it is started in one, and in the background nobody is there to answer, so konnect asks you before it starts anything. Codex keeps the answer. |
+| `--trust-folder` | `agent run --background`, for `codex`: you trust this folder. Codex asks that the first time it is started in one, and in the background nobody is there to answer, so konnect asks you before it starts anything. In a git repository the answer is for all of it: every folder in it, and its worktrees. Codex keeps the answer, and konnect says which folder it now trusts. |
 
 An agent's settings are its profile's, set in one place: `konnect profile set`, or Profiles in konnect's
 app. `agent add` and `agent run` only choose the profile, and refuse the options above that are its own.

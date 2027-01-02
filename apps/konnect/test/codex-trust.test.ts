@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexSettings, codexWouldAsk, trustFolders, type CodexSettings } from '../src/codex-trust.js';
+import { codexSettings, codexWouldAsk, keepTrusted, trustFolders, type CodexSettings } from '../src/codex-trust.js';
 import { browse, exitOf, fails, machine, pressing, teams } from './team.js';
 
 const run = async (cmd: string, args: string[], cwd: string) => {
@@ -69,6 +69,24 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   await expect(settings.trust('/x')).rejects.toThrow();
 });
 
+test('a folder\'s trust is read back after it is written, and written again when another write took its place', async () => {
+  // Codex puts its whole settings file back with nothing held: a write at the same moment can undo this one, and both succeed.
+  const losing = (lost: number) => {
+    const settings = memory({});
+    let writes = 0;
+    return { settings: { ...settings, folders: async () => settings.held, trust: async (folder: string) => { if (++writes > lost) await settings.trust(folder); } }, held: () => settings.held, writes: () => writes };
+  };
+  const once = losing(1);
+  expect(await keepTrusted(once.settings, '/a')).toBe(true);
+  expect([once.held(), once.writes()]).toStrictEqual([{ '/a': 'trusted' }, 2]);
+  const always = losing(Infinity);
+  await expect(keepTrusted(always.settings, '/a')).rejects.toThrow('something else wrote to Codex\'s settings at the same moment, each time');
+  expect([always.held(), always.writes()]).toStrictEqual([{}, 3]);
+  // Codex gone after the write: not known to be kept, and not an error.
+  const gone = memory({});
+  expect(await keepTrusted({ folders: async () => undefined, trust: (f) => gone.trust(f) }, '/a')).toBe(false);
+});
+
 test('konnect agent run --background codex asks about the folder first, keeps a yes, starts nothing on a no, and refuses where there is nobody to ask', async () => {
   const { server, idp, signIn, ann: annId } = await teams();
   const ann = machine(server.url, 'ann');
@@ -76,7 +94,9 @@ test('konnect agent run --background codex asks about the folder first, keeps a 
   const self = () => ({ command: '/usr/bin/node', args: ['/opt/konnect/konnect.mjs'] });
   const open = (u: URL) => { idp.next(annId); void browse(u, pressing('decision=allow')); };
   const sessions = new Set<string>();
-  const exec = async (cmd: string, args: string[]) => {
+  const exec = async (cmd: string, args: string[], cwd: string) => {
+    // git is the real one: it says which repository a folder is in.
+    if (cmd === 'git') return run(cmd, args, cwd);
     if (cmd !== 'tmux') return { code: -1, out: '' };
     if (args[0] === 'has-session') return { code: sessions.has(args[2].slice(1)) ? 0 : 1, out: '' };
     if (args[0] === 'new-session') sessions.add(args[3]);
@@ -96,11 +116,13 @@ test('konnect agent run --background codex asks about the folder first, keeps a 
   expect(settings.held).toStrictEqual({});
   expect(sessions.size).toBe(0);
   expect(await ann.run(['agent', 'list'], io)).not.toContain('helper');
-  // With no terminal to ask at: refused, with both ways to answer.
-  expect(await fails(start({}, 'helper', 'codex'))).toMatch(/so nothing was started\. Run this again in a terminal to answer here, or add --trust-folder if you trust it$/);
+  // With no terminal to ask at: refused, with both ways to answer. Said here, so that running this in a terminal asks nobody.
+  expect(await fails(start({ terminal: false }, 'helper', 'codex'))).toMatch(/so nothing was started\. Run this again in a terminal to answer here, or add --trust-folder if you trust it$/);
 
   // Yes: kept by Codex, and the agent starts; the next one isn't asked about.
+  // What was trusted is said as soon as it is kept, whatever comes of starting the agent after.
   await start({ answer: answer('yes') }, 'helper', 'codex');
+  expect(ann.err).toContain(`Codex now trusts ${folder}, and keeps that in its own settings.`);
   expect(settings.held).toStrictEqual({ [folder]: 'trusted' });
   expect(sessions).toStrictEqual(new Set(['konnect_hub_helper']));
   await start({ answer: async () => { throw new Error('asked again'); } }, 'second', 'codex');
@@ -109,7 +131,31 @@ test('konnect agent run --background codex asks about the folder first, keeps a 
   settings.held = {};
   const other = temp();
   await start({}, '--trust-folder', 'third', 'codex', '-C', other);
+  expect(ann.err).toContain(`Codex now trusts ${other}, and keeps that in its own settings.`);
   expect(settings.held).toStrictEqual({ [other]: 'trusted' });
+  // -C and its folder as one word, which Codex takes too: that folder, never the one this runs in.
+  const third = (o: object, ...args: string[]) => { sessions.clear(); return start(o, '--trust-folder', 'third', 'codex', ...args); };
+  for (const word of [`-C${other}`, `-C=${other}`, `--cd=${other}`]) {
+    settings.held = {};
+    await third({}, word);
+    expect(settings.held).toStrictEqual({ [other]: 'trusted' });
+  }
+  // A repository is trusted whole, from any folder in it, and that is said: in the question, and after --trust-folder, which asks nothing.
+  const repo = temp();
+  git(repo, 'init', '-q');
+  mkdirSync(join(repo, 'sub'));
+  settings.held = {};
+  sessions.clear();
+  expect(await fails(start({ answer: answer('no') }, 'third', 'codex', '-C', join(repo, 'sub')))).toBe(`${repo} isn't trusted, so nothing was started`);
+  expect(asked.at(-1)).toContain('It is a repository, so the answer is for all of it: every folder in it, and its worktrees.');
+  await third({}, '-C', join(repo, 'sub'));
+  expect(ann.err).toContain(`Codex now trusts the repository ${repo}: every folder in it, and its worktrees. It keeps that in its own settings.`);
+  expect(settings.held).toStrictEqual({ [repo]: 'trusted' });
+  // Another write took this one's place: written again, and the agent starts.
+  settings.held = {};
+  let writes = 0;
+  await third({ codexSettings: () => ({ folders: async () => settings.held, trust: async (f: string) => { if (++writes > 1) await settings.trust(f); } }) }, '-C', other);
+  expect([settings.held, writes]).toStrictEqual([{ [other]: 'trusted' }, 2]);
 
   // Codex can't say: the agent starts as it always did, and the person is told to look in on it.
   settings.held = undefined;

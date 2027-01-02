@@ -101,3 +101,24 @@ export async function codexWouldAsk(cwd: string, settings: CodexSettings, run: R
   const folders = await trustFolders(cwd, run);
   return folders.some((f) => held[f] !== undefined) ? null : folders.at(-1)!;
 }
+
+/** How many times a folder's trust is written before konnect gives up on Codex keeping it. */
+const WRITES = 3;
+
+/**
+ * Has Codex keep that `folder` is trusted, and looks that it did. Codex reads its settings, changes
+ * them and puts the whole file back, with nothing held between two of it: of two agents started at
+ * once in different folders, one's answer can be lost to the other's write, though both writes
+ * succeed. So what was written is read back, and written again when it isn't there. True when it
+ * is seen kept; false when Codex could no longer be asked, so it may not be; an error when it was
+ * written every time and never there after.
+ */
+export async function keepTrusted(settings: CodexSettings, folder: string): Promise<boolean> {
+  for (let i = 0; i < WRITES; i++) {
+    await settings.trust(folder);
+    const held = await settings.folders();
+    if (!held) return false;
+    if (held[folder] === 'trusted') return true;
+  }
+  throw new Error('something else wrote to Codex\'s settings at the same moment, each time');
+}

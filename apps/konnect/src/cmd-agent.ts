@@ -28,7 +28,7 @@ import { checkMcpServer, type ProfileMcp } from './mcp-check.js';
 import { HARNESSES, INSTALL, checkLabel, codexStartsBare, dropOldEntry, entryEnv, keepKonnect, konnectCommand, levelArgs, serverName, serversFor, setUpAgents, shellLine, startTool, toolCommand, writeInstructions, type ProfileStart, type Tool } from './agents.js';
 import { NotYet, Refused, TeamClient } from './client.js';
 import { PROFILE, ProfileGone, configFile, configFor, keepConfig, versionsRead, type AgentConfig, type Profile } from './config.js';
-import { codexSettings, codexWouldAsk } from './codex-trust.js';
+import { codexSettings, codexWouldAsk, keepTrusted } from './codex-trust.js';
 import type { Ctx } from './context.js';
 import { UsageError } from './errors.js';
 import { harnessFile } from './cmd-harness.js';
@@ -419,7 +419,7 @@ async function startInBackground(ctx: Ctx, kind: 'tmux' | 'screen', a: {
   return { session, ...(dropped ? { dropped } : {}), runs };
 }
 
-/** The folder Codex works in: the one this runs in, unless the person named another to Codex (-C, --cd). */
+/** The folder Codex works in: the one this runs in, unless the person named another to Codex (-C dir, -Cdir, -C=dir, --cd dir, --cd=dir). */
 function codexDir(extra: string[], cwd: string): string {
   const end = extra.indexOf('--');
   const flags = end < 0 ? extra : extra.slice(0, end);
@@ -427,6 +427,8 @@ function codexDir(extra: string[], cwd: string): string {
   flags.forEach((w, i) => {
     if (w === '-C' || w === '--cd') dir = flags[i + 1];
     else if (w.startsWith('--cd=')) dir = w.slice('--cd='.length);
+    // One word, as Codex takes a short option's value: -C/there, -C=/there. Its -c, for a setting, is another letter.
+    else if (w.startsWith('-C')) dir = w.slice(w[2] === '=' ? 3 : 2);
   });
   return dir ? resolve(cwd, dir) : cwd;
 }
@@ -444,26 +446,32 @@ async function codexFolder(ctx: Ctx, extra: string[], name: string): Promise<boo
   if (folder === undefined) return false;
   if (folder === null) return true;
   const shown = printable(folder);
+  // A repository's own folder: the answer kept for it is the one Codex reads anywhere in it, and in its worktrees.
+  const repository = existsSync(join(folder, '.git'));
   if (!ctx.args.trustFolder) {
     const unasked = `Codex asks whether you trust ${shown} before it does anything there, and in the background nobody is there to answer, so nothing was started. Run this again in a terminal to answer here, or add --trust-folder if you trust it`;
     let answer: string;
     const question = [
       `Codex hasn't been told whether you trust ${shown}, and in the background nobody is there to be asked.`,
+      ...(repository ? ['It is a repository, so the answer is for all of it: every folder in it, and its worktrees.'] : []),
       `If you do, Codex may read, edit and run what is there as far as ${name}'s permissions allow, and the folder's own Codex settings can run programs. Codex keeps the answer.`,
       'Trust this folder? Type yes, or anything else to start nothing: ',
     ].join('\n');
     if (ctx.io.answer) answer = await ctx.io.answer(question);
     else {
-      if (!process.stdin.isTTY) throw new UsageError(unasked);
+      if (!(ctx.io.terminal ?? process.stdin.isTTY)) throw new UsageError(unasked);
       const rl = createInterface({ input: process.stdin, output: process.stderr });
       try { answer = await rl.question(question); } finally { rl.close(); }
     }
     if (!/^y(es)?$/i.test(answer.trim())) throw new Refused(`${shown} isn't trusted, so nothing was started`);
   }
-  try { await settings.trust(folder); } catch (e) {
+  let kept: boolean;
+  try { kept = await keepTrusted(settings, folder); } catch (e) {
     throw new Error(`Codex didn't keep that you trust ${shown} (${(e as Error)?.message ?? e}), so nothing was started. Run codex there once in a terminal and answer its question, then run this again.`);
   }
-  return true;
+  // Said whichever way the answer came: --trust-folder asks nothing, and what is trusted can be more than the folder this runs in.
+  if (kept) ctx.err(repository ? `Codex now trusts the repository ${shown}: every folder in it, and its worktrees. It keeps that in its own settings.` : `Codex now trusts ${shown}, and keeps that in its own settings.`);
+  return kept;
 }
 
 /**
