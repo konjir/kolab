@@ -83,8 +83,8 @@ const AGENT = `  konnect agent list                your agents in the team, what
   --background                      keep the harness running in tmux or screen, apart from this terminal
   --count <n>                       with --background: start <n> agents, <name>-1 to <name>-<n>, each
                                     with the profile --profile names
-  --trust-folder                    with --background, for codex: you trust this folder, or all of
-                                    the repository it is in. Codex asks the first time in one;
+  --trust-folder                    with --background, for codex: you trust this folder, and with
+                                    it the repository it is in. Codex asks the first time in one;
                                     without this, konnect asks you for it
 
   The profile is read as the agent starts, and konnect says the permissions it starts with. A flag of

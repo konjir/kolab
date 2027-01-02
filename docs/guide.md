@@ -108,7 +108,7 @@ The profile is kept for the agent, so the next `konnect agent run deployer claud
 
 ### Keep agents running in the background
 
-`--background` keeps the harness in tmux or screen, apart from your terminal. It needs one of the two installed: konnect uses tmux when it is there and screen otherwise, and macOS comes with screen. `--count` starts several at once, with one approval in the browser. Codex asks whether you trust a folder the first time it is started there, so konnect asks you before it starts Codex in the background; `--trust-folder` says yes beforehand. In a git repository the answer is for the whole repository and its worktrees, and konnect says which folder Codex now trusts.
+`--background` keeps the harness in tmux or screen, apart from your terminal. It needs one of the two installed: konnect uses tmux when it is there and screen otherwise, and macOS comes with screen. `--count` starts several at once, with one approval in the browser. Codex asks whether you trust a folder the first time it is started there, so konnect asks you before it starts Codex in the background; `--trust-folder` says yes beforehand. In a git repository the answer is for the repository, its folders and its worktrees, though a repository inside it (a submodule, say) is asked about on its own; konnect says which folder Codex now trusts.
 
 ```sh
 konnect agent run --background deployer claude
